@@ -31,9 +31,9 @@ export type Prefs = {
   quality: "low" | "high" | "lossless" | "hifi";
   autoplayNext: boolean;
   resume: boolean;
-  theme: "obsidian" | "graphite";
+  theme: "obsidian" | "graphite" | "light" | "auto";
 };
-export const DEFAULT_PREFS: Prefs = { quality: "high", autoplayNext: true, resume: true, theme: "obsidian" };
+export const DEFAULT_PREFS: Prefs = { quality: "high", autoplayNext: true, resume: true, theme: "auto" };
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const [row] = await db.select().from(settings).where(eq(settings.key, key));

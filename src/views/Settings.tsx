@@ -24,26 +24,26 @@ type SettingsData = { library: { tracks: number; durationSec: number; storedFile
 function Group({ title, children, note }: { title: string; children: React.ReactNode; note?: string }) {
   return (
     <section className="mt-9 px-5">
-      <h2 className="mb-3 font-serif text-[22px] text-[var(--ink)]">{title}</h2>
+      <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-[0.07em] text-[var(--mute)]">{title}</h2>
       {children}
-      {note && <p className="mt-3 text-[12px] leading-relaxed text-[var(--mute)]/80">{note}</p>}
+      {note && <p className="mt-3 text-[12px] leading-relaxed text-[var(--mute)]">{note}</p>}
     </section>
   );
 }
 
 function Row({ k, v, tone }: { k: string; v: React.ReactNode; tone?: "good" | "bad" }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-white/[0.05] py-3 text-[14.5px] last:border-0">
+    <div className="flex items-baseline justify-between gap-4 border-b border-[var(--sep)] py-3 text-[14.5px] last:border-0">
       <span className="text-[var(--mute)]">{k}</span>
-      <span className={`text-right ${tone === "bad" ? "text-red-300/90" : tone === "good" ? "text-[var(--gold)]" : "text-[var(--ink)]"}`}>{v}</span>
+      <span className={`text-right ${tone === "bad" ? "text-red-500" : tone === "good" ? "text-[var(--accent)]" : "text-[var(--ink)]"}`}>{v}</span>
     </div>
   );
 }
 
-const Card = ({ children }: { children: React.ReactNode }) => <div className="rounded-2xl bg-white/[0.03] px-4 ring-1 ring-white/[0.06]">{children}</div>;
+const Card = ({ children }: { children: React.ReactNode }) => <div className="overflow-hidden rounded-[16px] bg-[var(--card)] px-4 ring-1 ring-[var(--sep)]">{children}</div>;
 
 export default function Settings() {
-  const { prefs, setPrefs, toast } = useApp();
+  const { prefs, setPrefs, toast, settingsBack } = useApp();
   const [lib, setLib] = useState<SettingsData["library"] | null>(null);
   const [bk, setBk] = useState<BackupStatus | null>(null);
 
@@ -82,7 +82,10 @@ export default function Settings() {
   return (
     <div className="pb-8">
       <header className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
-        <h1 className="font-serif text-[34px] leading-none tracking-tight text-[var(--ink)]">Settings</h1>
+        <button onClick={settingsBack} aria-label="Back" className="-ml-2 -mt-1 mb-1 grid h-9 w-9 place-items-center rounded-full text-[var(--accent)] active:bg-[var(--fill)]">
+          <I.Back width={24} height={24} />
+        </button>
+        <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Settings</h1>
       </header>
 
       <Group title="Audio quality" note="Your original is always kept. Other qualities are generated as separate files and stored as their own Telegram messages. Converting lossy audio to FLAC never restores lost detail — such results are clearly marked.">
@@ -92,21 +95,23 @@ export default function Settings() {
       <Group title="Playback">
         <Card>
           <Toggle on={prefs.autoplayNext} onChange={(v) => setPrefs({ autoplayNext: v })} label="Autoplay next track" hint="Continue through the queue when a song ends." />
-          <div className="border-t border-white/[0.05]" />
+          <div className="border-t border-[var(--sep)]" />
           <Toggle on={prefs.resume} onChange={(v) => setPrefs({ resume: v })} label="Resume where I left off" hint="Restore your queue and position when you reopen the app." />
         </Card>
       </Group>
 
-      <Group title="Theme">
+      <Group title="Theme" note="Automatic follows your Telegram theme, or your system light/dark setting outside Telegram.">
         <div className="grid grid-cols-2 gap-3">
           {([
-            ["obsidian", "Obsidian", "#050505"],
-            ["graphite", "Graphite", "#121214"],
-          ] as const).map(([id, label, color]) => (
-            <button key={id} onClick={() => setPrefs({ theme: id })} className={`rounded-2xl p-4 text-left ring-1 ${prefs.theme === id ? "ring-[var(--gold)]/70" : "ring-white/[0.08]"}`} style={{ background: color }}>
-              <span className="block h-1 w-8 rounded-full bg-[var(--gold)]" />
-              <span className="mt-4 block font-serif text-[17px] text-[var(--ink)]">{label}</span>
-              <span className="text-[12px] text-[var(--mute)]">{id === "obsidian" ? "Deep black" : "Charcoal black"}</span>
+            ["auto", "Automatic", "linear-gradient(135deg,#ffffff 50%,#000000 50%)", "Telegram or system"],
+            ["light", "Light", "#ffffff", "Clean white"],
+            ["obsidian", "True Black", "#000000", "OLED black"],
+            ["graphite", "Charcoal", "#121214", "Soft dark"],
+          ] as const).map(([id, label, color, desc]) => (
+            <button key={id} onClick={() => setPrefs({ theme: id })} className={`rounded-[16px] bg-[var(--card)] p-3 text-left ring-1 transition-shadow ${prefs.theme === id ? "ring-2 ring-[var(--accent)]" : "ring-[var(--sep)]"}`}>
+              <span className="block h-10 rounded-[8px] ring-1 ring-[var(--sep)]" style={{ background: color }} />
+              <span className="mt-2.5 block text-[15px] font-semibold text-[var(--ink)]">{label}</span>
+              <span className="block text-[11.5px] text-[var(--mute)]">{desc}</span>
             </button>
           ))}
         </div>
@@ -139,9 +144,9 @@ export default function Settings() {
             {bk.failedJobs.length > 0 && (
               <div className="mt-3 space-y-2">
                 {bk.failedJobs.map((j) => (
-                  <div key={j.id} className="flex gap-2 rounded-xl bg-red-500/[0.07] p-3 text-[12.5px] text-red-200/85 ring-1 ring-red-400/15">
+                  <div key={j.id} className="flex gap-2 rounded-xl bg-red-500/10 p-3 text-[12.5px] text-red-500 ring-1 ring-red-500/30">
                     <I.Warn width={15} height={15} className="mt-px shrink-0" />
-                    <span>{j.kind}{j.quality ? ` · ${j.quality}` : ""}{j.trackId ? ` · ${j.trackId}` : ""}: {j.error}<br /><span className="text-red-200/60">Retry from the bot: /backup → Retry failed</span></span>
+                    <span>{j.kind}{j.quality ? ` · ${j.quality}` : ""}{j.trackId ? ` · ${j.trackId}` : ""}: {j.error}<br /><span className="text-red-500/70">Retry from the bot: /backup → Retry failed</span></span>
                   </div>
                 ))}
               </div>

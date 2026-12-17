@@ -1,6 +1,8 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, artworkUrl, streamUrl, type Prefs, type Track } from "@/services/api";
+import { sleepExpired, startSleep, type SleepMode, type SleepState } from "@/player/sleepTimer";
+import { haptic } from "@/lib/haptics";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -34,6 +36,10 @@ type Ctx = {
   jumpTo: (queueIndex: number) => void;
   moveInQueue: (from: number, to: number) => void;
   updateTrack: (t: Track) => void;
+  /** Sleep timer (Phase 3): lives here so it survives any screen change. */
+  sleep: SleepState | null;
+  startSleepTimer: (mode: SleepMode) => void;
+  cancelSleepTimer: () => void;
 };
 
 const PlayerCtx = createContext<Ctx | null>(null);
@@ -78,6 +84,12 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
   // switching tracks starts instantly instead of waiting for a cold fetch.
   const preloadRef = useRef<HTMLAudioElement | null>(null);
   const preloadedId = useRef<string | null>(null);
+  // Sleep timer refs — single interval/raf, always cleared (no leaks/double-fire).
+  const [sleep, setSleepState] = useState<SleepState | null>(null);
+  const sleepRef = useRef<SleepState | null>(null);
+  const sleepIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const fadeRafRef = useRef<number | null>(null);
+  const finishingRef = useRef(false);
 
   const canSetVolume = useMemo(() => typeof navigator !== "undefined" && !/iPad|iPhone|iPod/.test(navigator.userAgent), []);
   const current = st.queue[st.order[st.pos]] ?? null;
@@ -177,10 +189,112 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
     setPosition(t);
   }, []);
 
+  const volRef = useRef(1); // mirrors `volume`, readable from timer callbacks
   const setVolume = useCallback((v: number) => {
+    volRef.current = v;
     setVol(v);
     if (audioRef.current) audioRef.current.volume = v;
   }, []);
+
+  /* ---------------------------- sleep timer ---------------------------- */
+  const clearSleepInterval = useCallback(() => {
+    if (sleepIntervalRef.current) {
+      clearInterval(sleepIntervalRef.current);
+      sleepIntervalRef.current = null;
+    }
+  }, []);
+
+  /** Fade the audio out over `ms`, pause, then restore the pre-fade volume. */
+  const fadeOutAndPause = useCallback(async (ms = 2500) => {
+    const a = audioRef.current;
+    setSleepState(null);
+    sleepRef.current = null;
+    clearSleepInterval();
+    if (!a) return;
+    const from = a.volume;
+    const t0 = performance.now();
+    await new Promise<void>((resolve) => {
+      const step = (t: number) => {
+        const k = Math.min(1, (t - t0) / ms);
+        a.volume = Math.max(0, from * (1 - k));
+        if (k < 1 && !a.paused) {
+          fadeRafRef.current = requestAnimationFrame(step);
+        } else {
+          fadeRafRef.current = null;
+          resolve();
+        }
+      };
+      fadeRafRef.current = requestAnimationFrame(step);
+    });
+    a.pause();
+    a.volume = from; // reset volume, as specified
+    volRef.current = from;
+    setVol(from);
+  }, [clearSleepInterval]);
+
+  /** Finish the sleep timer exactly once (interval + expiry race safe). */
+  const finishSleep = useCallback(() => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
+    void fadeOutAndPause().finally(() => {
+      finishingRef.current = false;
+      haptic("medium");
+    });
+  }, [fadeOutAndPause]);
+
+  const startSleepTimer = useCallback(
+    (mode: SleepMode) => {
+      clearSleepInterval();
+      if (fadeRafRef.current) {
+        cancelAnimationFrame(fadeRafRef.current);
+        fadeRafRef.current = null;
+      }
+      const state = startSleep(mode, Date.now());
+      sleepRef.current = state;
+      setSleepState(state);
+      haptic("selection");
+      if (state.endsAt != null) {
+        // Single shared ticker: checks expiry, survives screen changes.
+        sleepIntervalRef.current = setInterval(() => {
+          if (sleepExpired(sleepRef.current, Date.now())) finishSleep();
+        }, 500);
+      }
+    },
+    [clearSleepInterval, finishSleep],
+  );
+
+  const cancelSleepTimer = useCallback(() => {
+    if (fadeRafRef.current) {
+      cancelAnimationFrame(fadeRafRef.current);
+      fadeRafRef.current = null;
+      const a = audioRef.current;
+      if (a) {
+        a.volume = volRef.current; // abort an in-flight fade cleanly
+      }
+    }
+    clearSleepInterval();
+    sleepRef.current = null;
+    setSleepState(null);
+    haptic("selection");
+  }, [clearSleepInterval]);
+
+  // Re-check on foreground (background tabs throttle intervals).
+  useEffect(() => {
+    const onVis = () => {
+      if (!document.hidden && sleepRef.current && sleepExpired(sleepRef.current, Date.now())) finishSleep();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [finishSleep]);
+
+  // Cleanup everything on unmount — no leaked intervals/frames.
+  useEffect(
+    () => () => {
+      clearSleepInterval();
+      if (fadeRafRef.current) cancelAnimationFrame(fadeRafRef.current);
+    },
+    [clearSleepInterval],
+  );
 
   const toggleShuffle = useCallback(() => {
     const s = stRef.current;
@@ -305,6 +419,10 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
           lastReport.current = now;
           report("progress");
         }
+        // Sleep timer (end of track): begin the smooth fade over the last ~3s.
+        if (sleepRef.current?.mode.kind === "eot" && !finishingRef.current && Number.isFinite(a.duration) && a.duration > 0 && a.duration - a.currentTime <= 3) {
+          finishSleep();
+        }
         if ("mediaSession" in navigator && Number.isFinite(a.duration) && a.duration > 0 && now - lastPosState.current > 2000) {
           lastPosState.current = now;
           try {
@@ -316,6 +434,11 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
       },
       ended: () => {
         report("end");
+        // Sleep timer "End of track": stop here — no autoplay, no repeat-one.
+        if (sleepRef.current?.mode.kind === "eot") {
+          finishSleep();
+          return;
+        }
         const s = stRef.current;
         if (s.repeat === "one") {
           a.currentTime = 0;
@@ -378,7 +501,7 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
       for (const [k, v] of Object.entries(on)) a.removeEventListener(k, v as EventListener);
       window.removeEventListener("pagehide", onHide);
     };
-  }, [next, load]);
+  }, [next, load, finishSleep]);
 
   /* ----- preload the NEXT track while playing → instant track switches -----
      The hidden element buffers ahead over the same stream URL (cached briefly
@@ -520,6 +643,9 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
     jumpTo,
     moveInQueue,
     updateTrack,
+    sleep,
+    startSleepTimer,
+    cancelSleepTimer,
   };
 
   return (

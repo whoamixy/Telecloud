@@ -39,14 +39,14 @@ export function QualityOptions({
         const active = selected === q;
         const flagged = r && (r.authenticity === "lossy-source" || r.authenticity === "source-limited" || r.authenticity === "transcoded-lossy");
         return (
-          <div key={q} className={`rounded-2xl p-4 transition-colors ${active ? "bg-[var(--gold)]/[0.08] ring-1 ring-[var(--gold)]/60" : "bg-white/[0.03] ring-1 ring-white/[0.06]"}`}>
+          <div key={q} className={`rounded-[16px] p-4 transition-colors ${active ? "bg-[var(--accent)]/10 ring-1 ring-[var(--accent)]" : "bg-[var(--fill)] ring-1 ring-[var(--sep)]"}`}>
             <button onClick={() => onSelect(q)} className="flex w-full items-start gap-3 text-left">
-              <span className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full ring-1 ${active ? "bg-[var(--gold)] text-black ring-[var(--gold)]" : "ring-white/25"}`}>
+              <span className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full ring-1 ${active ? "bg-[var(--accent)] text-white ring-[var(--accent)]" : "ring-[var(--sep)]"}`}>
                 {active && <I.Check width={12} height={12} strokeWidth={2.6} />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
-                  <span className="font-serif text-[18px] text-[var(--ink)]">{c.label}</span>
+                  <span className="text-[16px] font-semibold text-[var(--ink)]">{c.label}</span>
                   <span className="text-[12px] tracking-wide text-[var(--gold)]">{c.headline}</span>
                 </span>
                 <span className="mt-1 block text-[13px] leading-snug text-[var(--mute)]">{c.detail}</span>
@@ -56,7 +56,7 @@ export function QualityOptions({
               </span>
             </button>
             {r ? (
-              <div className="mt-3 border-t border-white/[0.06] pt-3">
+              <div className="mt-3 border-t border-[var(--sep)] pt-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className={`text-[12px] tracking-wide ${r.state === "missing" || r.state === "failed" ? "text-red-300/80" : r.state === "ready" || r.state === "original" ? "text-[var(--gold)]" : "text-[var(--mute)]"}`}>
                     {STATE_LABEL[r.state]}

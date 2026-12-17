@@ -13,7 +13,7 @@ function Header({ title, subtitle, cover, right }: { title: string; subtitle?: s
   return (
     <header className="px-5 pt-[calc(env(safe-area-inset-top)+12px)]">
       <div className="flex items-center justify-between">
-        <button onClick={back} className="-ml-2 flex items-center gap-0.5 py-2 pr-3 text-[14px] text-[var(--gold)]">
+        <button onClick={back} className="-ml-2 flex items-center gap-0.5 py-2 pr-3 text-[14px] font-medium text-[var(--accent)]">
           <I.Back width={20} height={20} /> Back
         </button>
         {right}
@@ -21,7 +21,7 @@ function Header({ title, subtitle, cover, right }: { title: string; subtitle?: s
       <div className="mt-3 flex items-end gap-5">
         {cover !== undefined && <Artwork trackId={cover?.id} hasArt={cover?.hasArtwork} size={124} rounded="rounded-2xl" />}
         <div className="min-w-0 pb-1">
-          <h1 className="font-serif text-[28px] leading-tight tracking-tight text-[var(--ink)]">{title}</h1>
+          <h1 className="text-[27px] font-bold leading-tight tracking-tight text-[var(--ink)]">{title}</h1>
           {subtitle && <p className="mt-1 text-[13.5px] text-[var(--mute)]">{subtitle}</p>}
         </div>
       </div>
@@ -64,7 +64,7 @@ function AlbumTrack({ items, t, i }: { items: Track[]; t: Track; i: number }) {
 function EditRow({ t, onRemove, onDragEnd }: { t: Track; onRemove: () => void; onDragEnd: () => void }) {
   const controls = useDragControls();
   return (
-    <Reorder.Item value={t} dragListener={false} dragControls={controls} onDragEnd={onDragEnd} className="flex items-center gap-3 bg-[var(--bg)] px-5 py-2" whileDrag={{ scale: 1.02, backgroundColor: "#17171a" }}>
+    <Reorder.Item value={t} dragListener={false} dragControls={controls} onDragEnd={onDragEnd} className="flex items-center gap-3 bg-[var(--bg)] px-5 py-2" whileDrag={{ scale: 1.02 }}>
       <button aria-label={`Remove ${t.title} from this playlist`} onClick={onRemove} className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--gold)] ring-1 ring-[var(--gold)]/50">
         <I.Minus width={16} height={16} />
       </button>
@@ -114,7 +114,7 @@ function PlaylistDetail({ d }: { d: Extract<Detail, { kind: "playlist" }> }) {
         subtitle={items ? `${items.length} tracks · ${fmtTime(total)}` : ""}
         cover={items?.find((t) => t.hasArtwork) ?? items?.[0] ?? (null as unknown as Track | undefined)}
         right={items && items.length > 0 ? (
-          <button onClick={() => setEdit((e) => !e)} className="py-2 pl-3 text-[14px] text-[var(--gold)]">{edit ? "Done" : "Edit"}</button>
+          <button onClick={() => setEdit((e) => !e)} className="py-2 pl-3 text-[14px] font-medium text-[var(--accent)]">{edit ? "Done" : "Edit"}</button>
         ) : undefined}
       />
       {items === null ? (
