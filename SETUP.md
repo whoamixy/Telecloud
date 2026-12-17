@@ -11,6 +11,9 @@
 | `TELEGRAM_WEBHOOK_SECRET` | yes | `openssl rand -hex 32` |
 | `SESSION_SECRET` | yes | `openssl rand -hex 32` (a different one) |
 | `ADMIN_PASSCODE` | recommended | Passcode for destructive actions (bot `/delete_track`, `/purge`, `POST /api/recovery/reindex`). Unset = passcode layer disabled; typed confirmations still apply. |
+| `BATCH_LIMIT` | `50` | Max ingest uploads queued+processing at once. Beyond it the bot replies with a clear “batch limit” message instead of queueing an unbounded backlog. |
+| `AUTO_CONVERT` | `true` | `false` skips the automatic quality-version conversion after upload (on-demand preparation still works). A failed/timed-out conversion never breaks playback — streaming falls back to the stored original. |
+| `FFMPEG_TIMEOUT_MS` | `1800000` | Hard cap for a single FFmpeg encode; the process is SIGKILLed beyond it so a stuck conversion can never stall the pipeline. |
 | `PUBLIC_BASE_URL` | yes for bot + Mini App | Your public `https://…` URL, no trailing slash. Replace the example value. On Railway it can stay unset: `https://$RAILWAY_PUBLIC_DOMAIN` is used automatically. |
 | `TELEGRAM_API_BASE` | optional | Local Bot API Server URL. Unset = cloud API. Compose sets it. |
 | `TELEGRAM_LOCAL_FILES_DIR` | with local API | Folder shared with the Bot API server, same path in both. Compose sets it. |
@@ -183,3 +186,40 @@ manually. What this system does instead:
    the snapshot and re-scans storage messages; the database is only a rebuildable index.
 4. **Soft-delete + audit** — nothing is erased immediately: Trash → passcode + typed confirmation →
    purge, with a full audit trail.
+
+## 9. Upload pipeline, language sections & playback smoothness
+
+**Upload pipeline (root causes fixed):**
+- The job worker used to be a single FIFO loop — one slow download or a long FFmpeg encode blocked
+  every queued upload. Jobs now run in **lanes**: 2 parallel ingest workers + 1 convert worker, with
+  atomic claim (`FOR UPDATE SKIP LOCKED`) so nothing is ever processed twice.
+- The status message is **animated**: spinner frames, step counter (1/4…4/4) and live download bytes
+  (`12.4 MB / 38.2 MB`) edited at most every ~1.4s.
+- **Inbox hygiene:** once a file is stored *and* indexed (or proven byte-identical to an existing
+  copy), the original incoming message is deleted from the owner chat. The ✅ report message stays.
+  Nothing in the storage channel is ever touched, and a failed job never deletes anything.
+- **Batch limit:** `BATCH_LIMIT` (default 50) caps in-flight ingest jobs; further uploads get a clear
+  reply instead of an unbounded queue.
+- **Duplicates:** three layers — Telegram `file_unique_id` (before download), SHA-256 (after
+  download), and normalized title+artist+duration (`src/lib/dedup.ts`, needs ≥2 matching signals).
+  Each skip replies with the existing Track ID.
+- **Size/timeouts:** downloads stream to disk with live progress; `FFMPEG_TIMEOUT_MS` caps encodes;
+  files >20 MB on the cloud Bot API are stored by reference with an explicit note (quality versions
+  need a Local Bot API Server). `AUTO_CONVERT=false` disables automatic quality conversion.
+
+**Language sections (Bangla / English / Hindi):**
+- `tracks.language` is script-detected at ingest from title/artist/album/filename
+  (`src/lib/language.ts`: Bengali → `bn`, Devanagari → `hi`, Latin → `en`, else `other`), written
+  into storage captions (`LANG:`) so reindexing preserves it, and backfilled for old rows at boot.
+- The Library's **Songs** view gains a chip row — **All · বাংলা · English · हिन्दी** — backed by
+  `GET /api/library?lang=bn|en|hi`. Every other view, mode, bot command, search and the home page
+  are untouched; `other`-language tracks simply stay in the main list.
+
+**Playback smoothness:**
+- The player **preloads the next queue item** into a hidden audio element while playing (best-effort),
+  stream responses are briefly cacheable (`private, max-age=60`) so warm bytes serve instant track
+  switches and re-seeks, and `<audio preload="auto">` buffers ahead.
+- Transient stream failures (network blip, Telegram 5xx) get **one automatic retry**; definitive
+  errors (401 session / 404 gone) still surface immediately with the mapped message from §8.
+- Range/seek behavior is unchanged: `206 Partial Content` + `content-range`, with emulation when the
+  Telegram file host ignores `Range`.

@@ -118,7 +118,7 @@ function wav(seconds = 1, rate = 44100) {
 let server;
 async function startApp() {
   server = spawn("npx", ["next", "start", "-p", String(APP)], {
-    env: { ...process.env, TELEGRAM_BOT_TOKEN: TOKEN, OWNER_TELEGRAM_ID: String(OWNER), STORAGE_CHAT_ID: String(STORAGE), TELEGRAM_WEBHOOK_SECRET: WH, SESSION_SECRET: "e2e-session-secret-0123456789", ADMIN_PASSCODE: "2468", TELEGRAM_API_BASE: `http://127.0.0.1:${MOCK}`, PUBLIC_BASE_URL: `http://127.0.0.1:${APP}`, FFMPEG_PATH: path.resolve("tests/e2e/fake-ffmpeg.sh"), TMP_PROCESSING_DIR: "/tmp/pmc-e2e", ALLOW_DEV_AUTH: "false" },
+    env: { ...process.env, TELEGRAM_BOT_TOKEN: TOKEN, OWNER_TELEGRAM_ID: String(OWNER), STORAGE_CHAT_ID: String(STORAGE), TELEGRAM_WEBHOOK_SECRET: WH, SESSION_SECRET: "e2e-session-secret-0123456789", ADMIN_PASSCODE: "2468", BATCH_LIMIT: "1", TELEGRAM_API_BASE: `http://127.0.0.1:${MOCK}`, PUBLIC_BASE_URL: `http://127.0.0.1:${APP}`, FFMPEG_PATH: path.resolve("tests/e2e/fake-ffmpeg.sh"), TMP_PROCESSING_DIR: "/tmp/pmc-e2e", ALLOW_DEV_AUTH: "false" },
     stdio: ["ignore", "pipe", "pipe"], detached: true,
   });
   server.stdout.on("data", () => {}); server.stderr.on("data", (d) => { const s = d.toString(); if (/error/i.test(s)) process.stderr.write(`[app] ${s}`); });
@@ -164,6 +164,18 @@ try {
   ok("original saved to storage channel byte-identical, caption verified");
   const trackId = /TRACK ID: (MC-[A-Z0-9]{8})/.exec(origMsg.caption)[1];
 
+  // --- controlled batch limit (BATCH_LIMIT=1): refuse uploads beyond the limit.
+  // A fake in-flight job makes "pending ≥ 1" deterministic (it is never picked
+  // up by a worker because its status is already 'processing').
+  const fakeJob = sql("insert into jobs (kind, status, quality) values ('ingest','processing','FAKE-BATCH-TEST') returning id");
+  assert.ok(fakeJob.length > 0, "fake in-flight ingest job created");
+  const incB = mkFile(wav(1), "Lonely Song.wav", "audio/wav", "UQ-INCOMING-B");
+  const bBatch = outbox.length;
+  await hook({ message: { message_id: 71, chat: { id: OWNER, type: "private" }, from: { id: OWNER }, document: incB } });
+  await waitFor(() => sentTo("Batch limit", bBatch), "batch limit refusal");
+  sql("delete from jobs where quality='FAKE-BATCH-TEST'");
+  ok("batch limit: an upload beyond BATCH_LIMIT is refused with a clear message");
+
   // --- auth
   const denied = await fetch(`${base}/api/library`);
   assert.equal(denied.status, 401);
@@ -190,6 +202,12 @@ try {
   assert.equal(t.sourceLossless, true);
   ok("library lists the track with extracted metadata; no Telegram ids exposed");
 
+  // --- language sections: Latin metadata → English, LANG persisted in the caption
+  assert.match(origMsg.caption, /LANG: en/);
+  assert.equal((await J("/api/library?lang=en")).items.length, 1);
+  assert.equal((await J("/api/library?lang=bn")).items.length, 0);
+  ok("language sections: lang=en lists the track, lang=bn does not; caption carries LANG");
+
   // --- default quality (high) conversion version appears
   await waitFor(async () => (await J(`/api/track/${trackId}`)).qualities.find((q) => q.quality === "high")?.state === "ready", "high version");
   ok("selected quality version generated and stored as a separate message");
@@ -207,6 +225,7 @@ try {
   ok("HTTP Range streaming works; anonymous streaming blocked; <audio>-style ?s= token works");
 
   // --- duplicates
+  await waitFor(() => sql("select count(*) from jobs where kind='ingest' and status in ('queued','processing')") === "0", "ingest queue drained");
   const b1 = outbox.length;
   await hook({ message: { message_id: 8, chat: { id: OWNER, type: "private" }, from: { id: OWNER }, document: { ...inc } } });
   await waitFor(() => sentTo("Already in your library", b1), "duplicate by file_unique_id");
@@ -217,6 +236,17 @@ try {
   await waitFor(() => outbox.slice(b2).some((m) => /Duplicate detected/.test(m.text || "")) || [...chat(OWNER).values()].some((m) => /Duplicate detected/.test(m.text || "")), "duplicate by checksum");
   assert.equal((await J("/api/library")).items.length, 1);
   ok("duplicates detected by file id and by SHA-256");
+
+  // --- near-duplicate by metadata: different bytes, same title/artist/duration
+  await waitFor(() => sql("select count(*) from jobs where kind='ingest' and status in ('queued','processing')") === "0", "ingest queue drained");
+  const nd = Buffer.from(audio);
+  nd[100000] ^= 0xff; // flip one data byte: same tags & length, different checksum
+  const inc3 = mkFile(nd, "Test Artist - Test Song.wav", "audio/wav", "UQ-INCOMING-3");
+  uniqueByFile.set(inc3.file_id, "UQ-INCOMING-3");
+  await hook({ message: { message_id: 72, chat: { id: OWNER, type: "private" }, from: { id: OWNER }, document: inc3 } });
+  await waitFor(() => [...chat(OWNER).values()].some((m) => /same title, artist and duration/.test(m.text || "")), "near-duplicate by metadata");
+  assert.equal((await J("/api/library")).items.length, 1);
+  ok("near-duplicates skipped by title/artist/duration with clear feedback");
 
   // --- search
   assert.equal((await J("/api/search?q=song")).items.length, 1);
@@ -380,6 +410,23 @@ try {
     assert.ok([404, 405].includes(r.status), `${m} ${u} → ${r.status}`);
   }
   ok("no HTTP deletion endpoints exist");
+
+  // --- language sections (Bangla) + inbox cleanup after a verified save
+  await waitFor(() => sql("select count(*) from jobs where kind='ingest' and status in ('queued','processing')") === "0", "ingest queue drained before final upload");
+  const bnMsg = put(OWNER, { from: { id: OWNER }, document: mkFile(wav(1), "আমার সোনার বাংলা.wav", "audio/wav", "UQ-INCOMING-BN") });
+  await hook({ message: bnMsg });
+  await waitFor(() => {
+    const m = [...chat(STORAGE).values()].find((x) => (x.caption || "").includes("SONG: আমার সোনার বাংলা"));
+    return Boolean(m) && m.caption.includes("BACKUP STATUS: VERIFIED");
+  }, "bangla track stored", 30000);
+  await waitFor(() => !chat(OWNER).has(bnMsg.message_id), "incoming upload message removed from inbox", 30000);
+  const bnLib = await J("/api/library?lang=bn");
+  assert.equal(bnLib.items.length, 1);
+  assert.equal(bnLib.items[0].title, "আমার সোনার বাংলা");
+  assert.equal(bnLib.items[0].language, "bn");
+  assert.equal((await J("/api/library?lang=en")).items.length, 0);
+  assert.equal((await J("/api/library")).items.length, 1);
+  ok("Bangla section lists Bangla tracks; verified upload cleaned from the inbox");
 
   console.log(`\n${passed} checks passed`);
 } catch (e) {

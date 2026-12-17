@@ -29,6 +29,8 @@ export const tracks = pgTable(
     trackNo: integer("track_no"),
     year: integer("year"),
     genre: text("genre"),
+    // bn | hi | en | other — script-detected at ingest, used by the language sections.
+    language: text("language"),
     durationSec: real("duration_sec").notNull().default(0),
     originalFilename: text("original_filename").notNull(),
     sha256: text("sha256"),
@@ -59,6 +61,7 @@ export const tracks = pgTable(
     index("tracks_artist_idx").on(t.artist),
     index("tracks_album_idx").on(t.album),
     index("tracks_played_idx").on(t.lastPlayedAt),
+    index("tracks_language_idx").on(t.language),
   ],
 );
 

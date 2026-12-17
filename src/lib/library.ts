@@ -19,6 +19,8 @@ export function searchWhere(q: string): SQL | undefined {
   );
 }
 
+export type LanguageFilter = "bn" | "en" | "hi";
+
 export type ListOpts = {
   offset: number;
   limit: number;
@@ -27,6 +29,7 @@ export type ListOpts = {
   album?: string | null;
   artist?: string | null;
   q?: string | null;
+  language?: LanguageFilter | null;
 };
 
 export async function listTracks(o: ListOpts) {
@@ -36,6 +39,7 @@ export async function listTracks(o: ListOpts) {
   if (o.album) conds.push(eq(tracks.album, o.album));
   if (o.artist) conds.push(eq(tracks.artist, o.artist));
   if (o.q) conds.push(searchWhere(o.q));
+  if (o.language) conds.push(eq(tracks.language, o.language));
   const where = and(...conds);
   const order =
     o.filter === "played" || o.sort === "played"

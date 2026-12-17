@@ -39,7 +39,7 @@ export async function convertWithPlan(input: string, output: string, plan: Plan)
   if (plan.action !== "convert") throw new Error("Plan does not require conversion");
   if (!(await ffmpegAvailable())) throw new Error("FFmpeg is not installed on the server");
   const args = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", input, ...plan.ffmpegArgs, output];
-  const r = await run(args, 30 * 60 * 1000);
+  const r = await run(args, cfg().ffmpegTimeoutMs);
   if (r.code !== 0) throw new Error(`FFmpeg failed: ${r.stderr.trim().split("\n").slice(-3).join(" | ")}`);
 }
 

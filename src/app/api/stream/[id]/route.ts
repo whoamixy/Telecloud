@@ -55,7 +55,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         headers: {
           ...s.headers,
           "content-type": version.mime,
-          "cache-control": "private, no-store",
+          // Brief private cache: enables instant next-track preload and fast
+          // re-seeks (same URL incl. session token). 60s keeps purges/edits
+          // effectively immediate; audio never becomes a shared/public cache entry.
+          "cache-control": "private, max-age=60",
           "x-served-quality": version.quality,
           "x-content-type-options": "nosniff",
         },

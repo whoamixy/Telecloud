@@ -5,6 +5,7 @@ export type Track = {
   title: string;
   artist: string;
   album: string;
+  language?: string | null;
   trackNo: number | null;
   year: number | null;
   durationSec: number;

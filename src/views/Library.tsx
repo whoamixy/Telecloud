@@ -16,28 +16,68 @@ const MODES: { id: Mode; label: string }[] = [
   { id: "favorites", label: "Favorites" },
 ];
 
+type Lang = "all" | "bn" | "en" | "hi";
+const LANGS: { id: Lang; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "bn", label: "বাংলা" },
+  { id: "en", label: "English" },
+  { id: "hi", label: "हिन्दी" },
+];
+
 function Songs({ mode }: { mode: "songs" | "recent" | "played" | "favorites" }) {
   const { revision } = useApp();
+  const [lang, setLang] = useState<Lang>("all");
+  // Language sections apply to the main Songs list only — every other mode
+  // (albums/artists/recent/played/favorites) keeps its existing behavior.
+  const activeLang: Lang = mode === "songs" ? lang : "all";
   const q = {
     songs: "/api/library?sort=title",
     recent: "/api/library/recent?kind=added",
     played: "/api/library/recent?kind=played",
     favorites: "/api/library?filter=favorites&sort=title",
   }[mode];
-  const { items, hasMore, loading, sentinel, error, total } = useInfinite<Track>((o) => `${q}${q.includes("?") ? "&" : "?"}offset=${o}&limit=40`, [mode, revision]);
+  const langQ = activeLang !== "all" ? `&lang=${activeLang}` : "";
+  const { items, hasMore, loading, sentinel, error, total } = useInfinite<Track>(
+    (o) => `${q}${q.includes("?") ? "&" : "?"}offset=${o}&limit=40${langQ}`,
+    [mode, revision, activeLang],
+  );
   if (!items.length && !loading) {
+    const emptyTitle =
+      activeLang !== "all"
+        ? `No ${LANGS.find((l) => l.id === activeLang)?.label} songs yet`
+        : mode === "favorites"
+          ? "No favorites yet"
+          : mode === "played"
+            ? "Nothing played yet"
+            : "No songs yet";
     return (
-      <Empty title={mode === "favorites" ? "No favorites yet" : mode === "played" ? "Nothing played yet" : "No songs yet"}>
-        {error ?? (mode === "favorites" ? "Tap the heart in the player to keep a track here." : "Forward music to your bot to fill your library.")}
-      </Empty>
+      <>
+        {mode === "songs" && <LangChips lang={lang} setLang={setLang} />}
+        <Empty title={emptyTitle}>
+          {error ?? (mode === "favorites" ? "Tap the heart in the player to keep a track here." : "Forward music to your bot to fill your library.")}
+        </Empty>
+      </>
     );
   }
   return (
     <>
+      {mode === "songs" && <LangChips lang={lang} setLang={setLang} />}
       {total != null && <div className="px-5 pb-2 text-[12.5px] text-[var(--mute)]">{total.toLocaleString()} {total === 1 ? "track" : "tracks"}</div>}
       <TrackList tracks={items} />
       {hasMore && <div ref={sentinel}>{loading && <Spinner />}</div>}
     </>
+  );
+}
+
+function LangChips({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
+  return (
+    <div className="no-scrollbar flex gap-2 overflow-x-auto px-5 pb-2.5">
+      {LANGS.map((l) => (
+        <Pill key={l.id} active={lang === l.id} onClick={() => setLang(l.id)}>
+          {l.label}
+        </Pill>
+      ))}
+    </div>
   );
 }
 

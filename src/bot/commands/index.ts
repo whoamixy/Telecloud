@@ -36,7 +36,7 @@ export async function cmdUpload(chatId: number) {
   const c = cfg();
   await sendMessage(
     chatId,
-    `⬆️ <b>Upload music</b>\n\nSend or forward audio files (MP3, FLAC, WAV, M4A, AAC, OGG…) to this chat. Send them <b>as files</b> to avoid any Telegram compression.\n\nEach file is saved to the private storage channel as an independent copy, so deleting this chat never removes it.\n\nMax size: <b>${c.isLocalApi ? "up to 2 GB (Local Bot API Server)" : "20 MB to process, (cloud Bot API limit)"}</b>.`,
+    `⬆️ <b>Upload music</b>\n\nSend or forward audio files (MP3, FLAC, WAV, M4A, AAC, OGG…) to this chat. Send them <b>as files</b> to avoid any Telegram compression.\n\nEach file is saved to the private storage channel as an independent copy, so deleting this chat never removes it. Once verified, the original upload message is removed from this chat to keep it tidy — the backup report stays.\n\nBatch: up to <b>${c.batchLimit}</b> uploads in flight at once; further files get a clear “batch limit” reply instead of an endless queue.\nDuplicates (same file, checksum, or title/artist/duration) are skipped with a notice.\n\nMax size: <b>${c.isLocalApi ? "up to 2 GB (Local Bot API Server)" : "20 MB to process, (cloud Bot API limit)"}</b>.`,
   );
 }
 

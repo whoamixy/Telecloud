@@ -1,19 +1,29 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { jobs, tracks } from "@/db/schema";
 import { cfg } from "./env";
-import { downloadToFile, editMessageText, sendMessage } from "./telegram";
+import { deleteMessage, downloadToFile, editMessageText, sendMessage } from "./telegram";
 import { esc, fmtBytes, sourceLabel } from "./format";
 import { extractMetadata } from "@/audio_engine/metadata";
 import { mimeForExt, planConversion, QUALITY_INFO, type Quality, type SourceInfo } from "@/audio_engine/quality";
 import { convertWithPlan } from "@/audio_engine/processor";
 import { prepareArtwork, tmpRoot } from "@/audio_engine/artwork";
 import { storeArtwork, storeGenerated, storeOriginal } from "@/telegram_storage/uploader";
-import { findByHash, getTrack, getVersions, newTrackId, refreshTrackStatus, upsertVersion, audit } from "@/telegram_storage/indexer";
+import {
+  audit,
+  findByHash,
+  findSimilarTrack,
+  getTrack,
+  getVersions,
+  newTrackId,
+  refreshTrackStatus,
+  upsertVersion,
+} from "@/telegram_storage/indexer";
 import { scheduleSnapshot } from "@/telegram_storage/recovery";
+import { detectLanguage } from "@/lib/language";
 import type { CaptionTrack } from "@/telegram_storage/caption";
 
 export type IngestPayload = {
@@ -34,7 +44,11 @@ export type IngestPayload = {
 export type ConvertPayload = { chatId?: number; quality: Quality };
 
 const MAX_ATTEMPTS = 3;
-const g = globalThis as typeof globalThis & { __pmcWorker?: boolean };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type JobKind = "ingest" | "convert";
+type JobRow = typeof jobs.$inferSelect;
+const g = globalThis as typeof globalThis & { __laneWorkers?: Record<JobKind, number> };
 
 export async function enqueueIngest(p: IngestPayload) {
   const [row] = await db.insert(jobs).values({ kind: "ingest", quality: p.quality, payload: p as never }).returning();
@@ -68,19 +82,86 @@ export async function retryFailedJobs() {
   return rows.length;
 }
 
+/**
+ * Job lanes. Uploads (ingest) run with parallelism and never wait behind a
+ * long FFmpeg encode (convert) — this was the main cause of "stuck" batches:
+ * previously ONE worker processed everything FIFO, so a 10-minute conversion
+ * blocked every queued upload.
+ */
+const LANES: Record<JobKind, number> = { ingest: 2, convert: 1 };
+
 export function kick() {
-  if (g.__pmcWorker) return;
-  g.__pmcWorker = true;
-  void loop().finally(() => {
-    g.__pmcWorker = false;
+  const st = (g.__laneWorkers ??= { ingest: 0, convert: 0 });
+  for (const kind of Object.keys(LANES) as JobKind[]) startWorkers(kind, st);
+}
+
+function startWorkers(kind: JobKind, st: Record<JobKind, number>) {
+  while (st[kind] < LANES[kind]) {
+    st[kind]++;
+    void runLane(kind)
+      .catch((e) => console.error(`[job ${kind}] worker error:`, (e as Error).message))
+      .finally(() => {
+        st[kind]--;
+        // Lost-wakeup guard: an enqueue may have landed while this worker was
+        // exiting (after its final claim came back empty). Decrement FIRST,
+        // then re-check — any queued job starts a fresh worker.
+        void countQueued(kind)
+          .then((n) => {
+            if (n > 0) kick();
+          })
+          .catch(() => undefined);
+      });
+  }
+}
+
+async function countQueued(kind: JobKind): Promise<number> {
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(jobs)
+    .where(and(eq(jobs.status, "queued"), eq(jobs.kind, kind)));
+  return n;
+}
+
+/** Ingest jobs waiting (queued or processing) — used for the batch limit. */
+export async function pendingIngestCount(): Promise<number> {
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(jobs)
+    .where(and(eq(jobs.kind, "ingest"), inArray(jobs.status, ["queued", "processing"])));
+  return n;
+}
+
+/** Atomically claim the oldest queued job of a lane (safe with parallel workers). */
+async function claimJob(kind: JobKind): Promise<JobRow | null> {
+  return db.transaction(async (tx) => {
+    const [job] = await tx
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.status, "queued"), eq(jobs.kind, kind)))
+      .orderBy(asc(jobs.id))
+      .limit(1)
+      .for("update", { skipLocked: true });
+    if (!job) return null;
+    const [upd] = await tx
+      .update(jobs)
+      .set({ status: "processing", attempts: job.attempts + 1, updatedAt: new Date() })
+      .where(eq(jobs.id, job.id))
+      .returning();
+    return upd ?? null;
   });
 }
 
-async function loop() {
+async function runLane(kind: JobKind) {
   for (;;) {
-    const [job] = await db.select().from(jobs).where(eq(jobs.status, "queued")).orderBy(asc(jobs.id)).limit(1);
-    if (!job) return;
-    await db.update(jobs).set({ status: "processing", attempts: job.attempts + 1, updatedAt: new Date() }).where(eq(jobs.id, job.id));
+    let job: JobRow | null;
+    try {
+      job = await claimJob(kind);
+    } catch (e) {
+      console.error(`[job ${kind}] claim failed:`, (e as Error).message);
+      await sleep(2000);
+      continue;
+    }
+    if (!job) return; // lane idle — startWorkers' finally-guard covers new arrivals
     try {
       if (job.kind === "ingest") await runIngest(job.id, job.payload as unknown as IngestPayload, job.trackId);
       else await runConvert(job.trackId!, job.payload as unknown as ConvertPayload);
@@ -89,7 +170,7 @@ async function loop() {
       const msg = (e as Error).message ?? String(e);
       console.error(`[job ${job.id}] failed:`, msg);
       const permanent = /FFmpeg is not installed|too big/i.test(msg);
-      const attempts = job.attempts + 1;
+      const attempts = job.attempts; // already incremented by claimJob
       const final = permanent || attempts >= MAX_ATTEMPTS;
       await db
         .update(jobs)
@@ -105,7 +186,7 @@ async function loop() {
         }
         if (job.trackId) await refreshTrackStatus(job.trackId).catch(() => undefined);
       } else {
-        await new Promise((r) => setTimeout(r, 5000 * attempts));
+        await sleep(5000 * attempts);
       }
     }
   }
@@ -147,6 +228,28 @@ async function progress(p: { chatId?: number; statusMsgId?: number }, text: stri
   await editMessageText(p.chatId, p.statusMsgId, text).catch(() => undefined);
 }
 
+/** Spinner frames for live step/progress feedback. */
+const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/**
+ * Animated heartbeat: re-edits the status message every ~1.4s while a long
+ * operation (download) runs, so the bot chat shows live progress instead of
+ * a frozen message. Returns a stop function.
+ */
+function startHeartbeat(p: { chatId?: number; statusMsgId?: number }, text: () => string): () => void {
+  if (!p.chatId || !p.statusMsgId) return () => undefined;
+  const chatId = p.chatId;
+  const statusMsgId = p.statusMsgId;
+  let last = 0;
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (now - last < 1400) return; // stay well under Telegram's edit rate
+    last = now;
+    void editMessageText(chatId, statusMsgId, text()).catch(() => undefined);
+  }, 700);
+  return () => clearInterval(timer);
+}
+
 export function qualityKeyboard(trackId: string) {
   const q: Quality[] = ["low", "high", "lossless", "hifi"];
   return {
@@ -162,15 +265,31 @@ async function runIngest(jobId: number, p: IngestPayload, existingTrackId: strin
     const fileName = p.fileName || `${p.fileUniqueId}.bin`;
     const ext = path.extname(fileName).slice(1).toLowerCase() || "bin";
     const local = path.join(work, `source.${ext}`);
-    await progress(p, "⏳ <b>Backing up…</b>\n1/4 Reading file");
+    let frame = 0;
+    const step = (n: number, label: string) =>
+      progress(p, `${FRAMES[frame++ % FRAMES.length]} <b>Backing up…</b>\n${n}/4 ${label}`);
+
+    let dlGot = 0;
+    let dlTotal = p.fileSize ?? 0;
+    await step(1, "Downloading");
+    const stopHeartbeat = startHeartbeat(p, () =>
+      `${FRAMES[frame++ % FRAMES.length]} <b>Backing up…</b>\n1/4 Downloading${
+        dlTotal ? ` — ${fmtBytes(dlGot)} / ${fmtBytes(dlTotal)}` : dlGot ? ` — ${fmtBytes(dlGot)}` : ""
+      }`,
+    );
 
     let downloaded = false;
     let downloadNote = "";
     try {
-      await downloadToFile(p.fileId, local);
+      await downloadToFile(p.fileId, local, (got, total) => {
+        dlGot = got;
+        if (total) dlTotal = total;
+      });
       downloaded = true;
     } catch (e) {
       downloadNote = (e as Error).message;
+    } finally {
+      stopHeartbeat();
     }
 
     let sha: string | null = null;
@@ -179,11 +298,13 @@ async function runIngest(jobId: number, p: IngestPayload, existingTrackId: strin
       const dup = await findByHash(sha);
       if (dup && dup.id !== existingTrackId) {
         await progress(p, `♻️ <b>Duplicate detected</b>\nThis exact file is already in your library as <code>${dup.id}</code> — ${esc(dup.title)} by ${esc(dup.artist)}.\nNothing was uploaded again.`);
+        // Byte-identical content is already stored → safe to tidy the inbox.
+        if (p.chatId && p.messageId) await deleteMessage(p.chatId, p.messageId).catch(() => undefined);
         return;
       }
     }
 
-    await progress(p, "⏳ <b>Backing up…</b>\n2/4 Reading metadata");
+    await step(2, "Reading metadata");
     const hints = { title: p.tgTitle, artist: p.tgPerformer, durationSec: p.tgDuration };
     const meta = downloaded
       ? await extractMetadata(local, fileName, hints)
@@ -208,6 +329,16 @@ async function runIngest(jobId: number, p: IngestPayload, existingTrackId: strin
     let trackId = existingTrackId;
     let track = trackId ? await getTrack(trackId) : null;
     if (!track) {
+      // Near-duplicate guard: same normalized title + artist + duration as an
+      // existing track (re-encode / re-upload of the same recording).
+      const sim = await findSimilarTrack({ title: meta.title, artist: meta.artist, durationSec: meta.source.durationSec });
+      if (sim) {
+        await progress(
+          p,
+          `♻️ <b>Already in your library</b>\nDuplicate detected — same title, artist and duration already stored as <code>${sim.id}</code> — ${esc(sim.title)} by ${esc(sim.artist)}.\nNothing was uploaded again.`,
+        );
+        return;
+      }
       trackId = newTrackId();
       const s = meta.source;
       const [row] = await db
@@ -221,6 +352,7 @@ async function runIngest(jobId: number, p: IngestPayload, existingTrackId: strin
           trackNo: meta.trackNo,
           year: meta.year,
           genre: meta.genre,
+          language: detectLanguage(meta.title, meta.artist, meta.album, fileName),
           durationSec: s.durationSec,
           originalFilename: fileName,
           sha256: sha,
@@ -242,7 +374,7 @@ async function runIngest(jobId: number, p: IngestPayload, existingTrackId: strin
     // ---- Original → Telegram storage channel (independent message) ----
     const versions = await getVersions(track.id);
     if (!versions.some((v) => v.quality === "original")) {
-      await progress(p, "⏳ <b>Backing up…</b>\n3/4 Saving original to private storage");
+      await step(3, "Saving original to private storage");
       const stored = await storeOriginal(
         toCaptionTrack(track),
         {
@@ -294,15 +426,18 @@ async function runIngest(jobId: number, p: IngestPayload, existingTrackId: strin
       }
     }
 
+    await step(4, "Indexing & finalizing");
     await db.update(tracks).set({ status: "ready" }).where(eq(tracks.id, track.id));
     scheduleSnapshot();
-    await audit("owner", "track.backup", track.id, { sha256: sha, file: fileName });
+    await audit("owner", "track.backup", track.id, { sha256: sha, file: fileName, language: track.language });
 
     // ---- Quality version (separate job, retryable) ----
     const plan = planConversion(sourceFromTrack(track, ext), p.quality);
     let qualityLine: string;
     if (plan.action === "reuse-original") {
       qualityLine = `${QUALITY_INFO[p.quality].label}: original used — ${plan.note}`;
+    } else if (!cfg().autoConvert) {
+      qualityLine = `${QUALITY_INFO[p.quality].label}: skipped (AUTO_CONVERT=false) — prepare it on demand below.`;
     } else if (!downloaded) {
       qualityLine = `${QUALITY_INFO[p.quality].label}: not generated — the file is too large to download via the cloud Bot API (${esc(downloadNote)}). Use a Local Bot API Server.`;
     } else {
@@ -316,6 +451,10 @@ async function runIngest(jobId: number, p: IngestPayload, existingTrackId: strin
         { reply_markup: qualityKeyboard(track.id) },
       ).catch(() => undefined);
     }
+    // Inbox hygiene: the upload is stored AND indexed — remove the original
+    // incoming message from the owner chat so it never piles up. The report
+    // message above stays. Never deletes anything from the storage channel.
+    if (p.chatId && p.messageId) await deleteMessage(p.chatId, p.messageId).catch(() => undefined);
   } finally {
     fs.rmSync(work, { recursive: true, force: true }); // temp files never outlive the job
   }

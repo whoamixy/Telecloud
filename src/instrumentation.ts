@@ -47,6 +47,14 @@ export async function register() {
     } catch (e) {
       console.error("[boot] auto-recovery skipped:", (e as Error).message);
     }
+    try {
+      // Language sections: tag tracks that predate language detection.
+      const { backfillLanguages } = await import("@/telegram_storage/indexer");
+      const n = await backfillLanguages();
+      if (n > 0) console.log(`[boot] language tags backfilled for ${n} tracks`);
+    } catch (e) {
+      console.error("[boot] language backfill skipped:", (e as Error).message);
+    }
   })();
 
   setInterval(

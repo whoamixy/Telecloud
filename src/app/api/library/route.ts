@@ -10,6 +10,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const sort = url.searchParams.get("sort");
   const filter = url.searchParams.get("filter");
+  const lang = url.searchParams.get("lang");
   const res = await listTracks({
     offset: intParam(url, "offset", 0, 1_000_000),
     limit: Math.max(1, intParam(url, "limit", 40, 100)),
@@ -17,6 +18,7 @@ export async function GET(req: Request) {
     filter: filter === "favorites" || filter === "played" ? filter : null,
     album: url.searchParams.get("album"),
     artist: url.searchParams.get("artist"),
+    language: lang === "bn" || lang === "en" || lang === "hi" ? lang : null,
   });
   return json(res);
 }

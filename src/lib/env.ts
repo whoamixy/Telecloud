@@ -45,6 +45,14 @@ export function cfg() {
     // Dev-only preview auth. Automatically disabled as soon as a bot token is configured.
     allowDevAuth: process.env.ALLOW_DEV_AUTH === "true" && !botToken,
     maxDownloadBytes: Number(clean(process.env.MAX_DOWNLOAD_BYTES) || 0),
+    // Max ingest jobs queued+processing at once (controlled batch uploads).
+    batchLimit: Math.max(1, Number(clean(process.env.BATCH_LIMIT) || 50)),
+    // Auto-generate the preferred quality version after ingest. "false" skips it
+    // (versions can still be prepared on demand from the app or /quality).
+    autoConvert: clean(process.env.AUTO_CONVERT).toLowerCase() !== "false",
+    // Hard cap for a single FFmpeg conversion; SIGKILLs beyond it so a stuck
+    // encode can never stall the pipeline forever.
+    ffmpegTimeoutMs: Math.max(10_000, Number(clean(process.env.FFMPEG_TIMEOUT_MS) || 30 * 60 * 1000)),
   };
 }
 
@@ -64,5 +72,8 @@ export function configStatus() {
     adminPasscode: Boolean(c.adminPasscode),
     publicUrl: Boolean(c.publicUrl),
     localBotApi: c.isLocalApi,
+    batchLimit: c.batchLimit,
+    autoConvert: c.autoConvert,
+    ffmpegTimeoutMs: c.ffmpegTimeoutMs,
   };
 }
