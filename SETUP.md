@@ -1,0 +1,127 @@
+# Setup guide
+
+## 1. Environment variables (`cp .env.example .env`)
+
+| Variable | Needed | Value |
+|---|---|---|
+| `DATABASE_URL` | yes (also for `npm run build`) | `postgresql://USER:PASS@HOST:5432/app_db`. Docker Compose overrides it. |
+| `TELEGRAM_BOT_TOKEN` | yes | From @BotFather → `/newbot`. Press **Start** in your bot's chat afterwards. |
+| `OWNER_TELEGRAM_ID` | yes | Your numeric id (ask @userinfobot). |
+| `STORAGE_CHAT_ID` | yes | Private channel id, `-100…`. Bot must be admin: Post + Pin messages; Delete only if you want `/delete_track`. |
+| `TELEGRAM_WEBHOOK_SECRET` | yes | `openssl rand -hex 32` |
+| `SESSION_SECRET` | yes | `openssl rand -hex 32` (a different one) |
+| `PUBLIC_BASE_URL` | yes for bot + Mini App | Your public `https://…` URL, no trailing slash. Replace the example value. |
+| `TELEGRAM_API_BASE` | optional | Local Bot API Server URL. Unset = cloud API. Compose sets it. |
+| `TELEGRAM_LOCAL_FILES_DIR` | with local API | Folder shared with the Bot API server, same path in both. Compose sets it. |
+| `TMP_PROCESSING_DIR` | optional | Temporary job folder. |
+| `FFMPEG_PATH` | optional | Default `ffmpeg`. |
+| `ALLOW_DEV_AUTH` | local UI only | `true` works only while the bot token is empty. |
+| `MAX_DOWNLOAD_BYTES` | ignore | Read by `env.ts` but not used anywhere. |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Compose | From https://my.telegram.org |
+| `POSTGRES_PASSWORD` | Compose | Letters/digits only; set before the first start. |
+
+Finding `STORAGE_CHAT_ID` without a third-party bot (only before a webhook is set): post in the channel, then open
+`https://api.telegram.org/bot<TOKEN>/getUpdates` and read `channel_post.chat.id`.
+
+## 2. Install, migrate, verify (without Docker)
+
+Needs Node 22, FFmpeg and PostgreSQL 16.
+
+```bash
+cp .env.example .env        # then edit it
+docker run -d --name pmc-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=app_db \
+  -p 127.0.0.1:5432:5432 postgres:16-alpine      # skip if you already have Postgres
+npm ci
+npx drizzle-kit push        # creates the 9 tables; rerun after schema changes
+node --env-file=.env scripts/check-setup.mjs
+npm run typecheck
+npm run build
+npm start                   # http://localhost:3000
+```
+
+## 3. Docker Compose (production)
+
+1. Fill `.env`, including `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `POSTGRES_PASSWORD`.
+2. Move the bot off the cloud API once: `curl "https://api.telegram.org/bot<TOKEN>/logOut"`
+   (you cannot log back in to the cloud API for 10 minutes).
+3. Start and check:
+
+```bash
+docker compose up -d --build
+docker compose exec app node scripts/check-setup.mjs
+docker compose logs -f app          # expect: [boot] Telegram bot configured
+```
+If it says `bot configuration failed` (Bot API server not ready yet): `docker compose restart app`.
+
+4. Put HTTPS in front of port 3000, e.g. Caddy: `music.example.com { reverse_proxy 127.0.0.1:3000 }`.
+
+`check-setup.mjs` must run inside the container here, because `telegram-bot-api` is not reachable from the host.
+
+No `api_id`/`hash`? Delete the `telegram-bot-api` service, the two `TELEGRAM_API_*`/`TELEGRAM_LOCAL_*` lines under
+`app.environment` and the `botapi` volume lines. You are then on the cloud API (see limits below).
+
+Railway or similar: deploy the Dockerfile, add PostgreSQL, set the required variables, set the domain's target port to 3000,
+and use that domain as `PUBLIC_BASE_URL`. Leave `TELEGRAM_API_BASE` unset.
+
+## 4. How the parts fit
+
+```
+You → bot → POST /api/telegram/webhook → src/bot/main.ts → commands / media handler
+                                                              ↓ job queue (src/lib/jobs.ts)
+                                      src/telegram_storage/* → private channel + pinned catalog snapshot
+                                                              ↓ index rows in PostgreSQL
+Mini App (src/components, src/views) → src/player/PlayerProvider → GET /api/stream/{id} → Telegram file
+```
+- The bot is **webhook only** (no polling). The app registers webhook, command menu and menu button at boot.
+- `uploader.ts` stores, `caption.ts` writes machine-readable captions, `indexer.ts` indexes, `recovery.ts` snapshots, reindexes and verifies.
+- `POST /api/recovery/reindex` starts a background rebuild (202). `GET /api/backup/status` reports counts, jobs, config and FFmpeg.
+- The player signs in with Telegram `initData`, then streams with a session token and HTTP Range.
+
+## 5. Testing
+
+**UI only:** leave `TELEGRAM_BOT_TOKEN` empty, set `ALLOW_DEV_AUTH=true`, `npm run dev`. Playback needs a real bot.
+
+**Full bot locally:** use a separate test bot and test channel, otherwise your local run takes over the production webhook.
+```bash
+cloudflared tunnel --url http://localhost:3000     # put the https URL in PUBLIC_BASE_URL
+npm run build && npm start
+```
+
+**Smoke test (local or production):**
+```bash
+BASE=https://your-domain
+curl $BASE/api/health                                   # {"ok":true}
+curl -i $BASE/api/backup/status                         # 401
+curl -i -X POST $BASE/api/telegram/webhook              # 403
+```
+
+**Authenticated API calls** (run where `.env` lives; token lasts 1 hour; keep it private):
+```bash
+TOKEN=$(node --env-file=.env -e 'const c=require("crypto"),e=process.env;const k=c.createHash("sha256").update(`pmc-session|${e.SESSION_SECRET}|${e.TELEGRAM_BOT_TOKEN}|${e.OWNER_TELEGRAM_ID}`).digest();const p=Buffer.from(JSON.stringify({u:e.OWNER_TELEGRAM_ID,exp:Math.floor(Date.now()/1000)+3600})).toString("base64url");console.log(p+"."+c.createHmac("sha256",k).update(p).digest("base64url"))')
+curl -H "authorization: Bearer $TOKEN" $BASE/api/backup/status
+curl -X POST -H "authorization: Bearer $TOKEN" $BASE/api/recovery/reindex
+curl -H "authorization: Bearer $TOKEN" -H "range: bytes=0-1023" -o /dev/null -D - $BASE/api/stream/MC-XXXXXXXX   # 206
+```
+
+**In Telegram:** send an MP3 → note the Track ID → `/library`, `/search`, `/backup`, `/app` and play → `/recovery`.
+
+**Automated tests:**
+```bash
+npx tsx --test tests/*.test.ts
+npm run build && DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/app_db node tests/e2e/e2e.mjs
+```
+WARNING: the end-to-end test **erases every table** in that `app_db`. Use a throwaway database server. It needs `psql`.
+
+## 6. Limits to know
+- Cloud Bot API: the bot can only download files up to 20 MB. Larger ones are stored by reference but cannot be converted or streamed.
+- Keep the same bot: stored Telegram file ids belong to it.
+- Recovery scans stop after 40 consecutive missing message ids.
+- Files deleted from Telegram cannot be restored.
+
+## 7. Changes made to the uploaded project
+- `drizzle.config.json` → `drizzle.config.ts`, so migrations use `DATABASE_URL` (the old file always used 127.0.0.1).
+- Added `package-lock.json` (the Dockerfile requires it).
+- Added `.dockerignore` and `.gitignore` (keeps `.env` out of images and git).
+- `.env.example`: added the Compose variables.
+- `/api/stream/[id]`: a "file is too big" error no longer marks the copy as missing.
+- `tests/e2e/fake-ffmpeg.sh`: restored the executable bit.

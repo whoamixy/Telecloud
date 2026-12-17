@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: app_db
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d app_db"]
+      interval: 5s
+      retries: 10
+
+  # Telegram Local Bot API Server — lifts the 20 MB download / 50 MB upload limits (up to 2 GB).
+  # Needs api_id / api_hash from https://my.telegram.org
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:latest
+    restart: unless-stopped
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH}
+      TELEGRAM_LOCAL: "1"
+    volumes:
+      - botapi:/var/lib/telegram-bot-api
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/app_db
+      TELEGRAM_API_BASE: http://telegram-bot-api:8081
+      TELEGRAM_LOCAL_FILES_DIR: /var/lib/telegram-bot-api
+      TMP_PROCESSING_DIR: /tmp/pmc
+    volumes:
+      - botapi:/var/lib/telegram-bot-api:ro
+    ports:
+      - "127.0.0.1:3000:3000" # put an HTTPS reverse proxy (Caddy/nginx/Cloudflare Tunnel) in front
+
+volumes:
+  pgdata:
+  botapi:
