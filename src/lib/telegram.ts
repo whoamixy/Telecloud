@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { cfg } from "./env";
 
@@ -275,18 +275,41 @@ function resolveLocalPath(filePath: string): string | null {
   return null;
 }
 
-/** Download a Telegram file to disk. Returns byte size. */
-export async function downloadToFile(fileId: string, dest: string): Promise<number> {
+/** Download a Telegram file to disk. Returns byte size. `onBytes` reports live progress. */
+export async function downloadToFile(
+  fileId: string,
+  dest: string,
+  onBytes?: (got: number, total: number) => void,
+): Promise<number> {
   const c = cfg();
   const info = await getFilePath(fileId);
   const local = resolveLocalPath(info.path);
   if (local) {
     await pipeline(fs.createReadStream(local), fs.createWriteStream(dest));
-    return fs.statSync(dest).size;
+    const size = fs.statSync(dest).size;
+    onBytes?.(size, size);
+    return size;
   }
   const res = await fetch(`${c.apiBase}/file/bot${c.botToken}/${info.path}`);
   if (!res.ok || !res.body) throw new TelegramError(`Download failed (HTTP ${res.status})`, res.status);
-  await pipeline(Readable.fromWeb(res.body as never), fs.createWriteStream(dest));
+  if (!onBytes) {
+    await pipeline(Readable.fromWeb(res.body as never), fs.createWriteStream(dest));
+    return fs.statSync(dest).size;
+  }
+  const total = Number(res.headers.get("content-length") || 0);
+  let got = 0;
+  const counter = new Transform({
+    transform(chunk, _enc, cb) {
+      got += (chunk as Buffer).length;
+      try {
+        onBytes(got, total);
+      } catch {
+        /* progress must never break the download */
+      }
+      cb(null, chunk);
+    },
+  });
+  await pipeline(Readable.fromWeb(res.body as never), counter, fs.createWriteStream(dest));
   return fs.statSync(dest).size;
 }
 

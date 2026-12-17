@@ -10,6 +10,7 @@ export type CaptionTrack = {
   title: string;
   artist: string;
   album: string;
+  language?: string | null;
   durationSec: number;
   originalFilename: string;
   sha256?: string | null;
@@ -52,6 +53,7 @@ export function buildCaption(t: CaptionTrack, v: CaptionVersion, status: "PENDIN
     `SONG: ${clean(t.title)}`,
     `ARTIST: ${clean(t.artist)}`,
     `ALBUM: ${clean(t.album)}`,
+    ...(t.language ? [`LANG: ${t.language}`] : []),
     `FORMAT: ${v.ext.toUpperCase()}`,
     `QUALITY: ${qualityLabel(v.quality)}`,
     `DATE ADDED: ${t.addedAt.toISOString().slice(0, 10)}`,
@@ -101,6 +103,7 @@ export function captionToRecords(c: Record<string, string>) {
     title: c["SONG"] || "Untitled",
     artist: c["ARTIST"] || "Unknown Artist",
     album: c["ALBUM"] || "Unknown Album",
+    language: c["LANG"] || null,
     durationSec: Number(c["DUR"] || 0) || 0,
     originalFilename: c["FILE"] || "unknown",
     sha256: c["SHA256"] || null,

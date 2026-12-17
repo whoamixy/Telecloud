@@ -71,6 +71,13 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
   const lastPosState = useRef(0);
   const pendingSeek = useRef<number | null>(null);
   const loadedId = useRef<string | null>(null);
+  // One automatic retry per track for transient stream failures (network blip,
+  // Telegram 5xx) — a real 401/404 still surfaces as an error immediately.
+  const retryRef = useRef({ id: "", count: 0 });
+  // Hidden media element that buffers the NEXT queue item while playing, so
+  // switching tracks starts instantly instead of waiting for a cold fetch.
+  const preloadRef = useRef<HTMLAudioElement | null>(null);
+  const preloadedId = useRef<string | null>(null);
 
   const canSetVolume = useMemo(() => typeof navigator !== "undefined" && !/iPad|iPhone|iPod/.test(navigator.userAgent), []);
   const current = st.queue[st.order[st.pos]] ?? null;
@@ -105,6 +112,7 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
 
   const goTo = useCallback(
     (pos: number, autoplay = true) => {
+      retryRef.current = { id: "", count: 0 }; // fresh navigation → fresh retry budget
       const s = stRef.current;
       commit({ ...s, pos });
       load(s.queue[s.order[pos]] ?? null, autoplay);
@@ -115,6 +123,7 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
   const playQueue = useCallback<Ctx["playQueue"]>(
     (tracks, start = 0, opts) => {
       if (!tracks.length) return;
+      retryRef.current = { id: "", count: 0 };
       const shuffle = opts?.shuffle ?? stRef.current.shuffle;
       const first = Math.min(Math.max(start, 0), tracks.length - 1);
       const order = shuffle ? shuffled(tracks.length, opts?.shuffle ? Math.floor(Math.random() * tracks.length) : first) : tracks.map((_, i) => i);
@@ -279,6 +288,7 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
       playing: () => {
         setBuffering(false);
         setError(null);
+        retryRef.current = { id: "", count: 0 }; // healthy → restore retry budget
       },
       canplay: () => setBuffering(false),
       loadedmetadata: () => {
@@ -318,22 +328,43 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
         setBuffering(false);
         setPlaying(false);
         const id = loadedId.current;
+        const media = audioRef.current;
         let detail = "This track could not be loaded.";
         if (id) {
+          // One automatic retry for transient failures (network blip, Telegram
+          // 5xx). Definitive errors (401 session, 404 gone) still show detail.
+          const transientRetry = () => {
+            if (retryRef.current.id !== id) retryRef.current = { id, count: 0 };
+            if (retryRef.current.count >= 1) return false;
+            retryRef.current.count++;
+            console.warn(`[player] transient stream error track=${id} — retry ${retryRef.current.count}/1`);
+            setTimeout(() => {
+              if (loadedId.current !== id) return;
+              const s = stRef.current;
+              const cur = s.queue[s.order[s.pos]] ?? null;
+              if (cur?.id === id) load(cur, true, media?.currentTime ?? 0);
+            }, 900);
+            return true;
+          };
           try {
             const r = await fetch(streamUrl(id, prefsRef.current.quality), { headers: { range: "bytes=0-0" } });
-            if (!r.ok) {
+            if (r.ok) {
+              if (transientRetry()) return; // stream endpoint healthy → media error was a blip
+            } else {
               const j = (await r.json().catch(() => null)) as { error?: string; detail?: string; recovery?: string } | null;
+              const status = r.status;
+              if (status >= 500 && transientRetry()) return;
               detail =
-                r.status === 401
+                status === 401
                   ? "Session expired — reopen the app to sign in again."
-                  : r.status === 404
+                  : status === 404
                     ? j?.detail || "Not available in storage right now — check Backup status in Settings and run recovery."
-                    : r.status === 502
+                    : status === 502
                       ? `Telegram storage did not return the file. ${j?.recovery ?? ""}`
                       : j?.detail || detail;
             }
           } catch {
+            if (transientRetry()) return;
             detail = "Network error while loading audio.";
           }
         }
@@ -347,7 +378,42 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
       for (const [k, v] of Object.entries(on)) a.removeEventListener(k, v as EventListener);
       window.removeEventListener("pagehide", onHide);
     };
-  }, [next]);
+  }, [next, load]);
+
+  /* ----- preload the NEXT track while playing → instant track switches -----
+     The hidden element buffers ahead over the same stream URL (cached briefly
+     by the browser), so `next()` starts from warm bytes instead of a cold
+     Range request + Telegram round-trip. Best-effort only. */
+  useEffect(() => {
+    if (typeof Audio === "undefined" || !playing || !current) return;
+    const s = stRef.current;
+    const nextIdx =
+      s.pos + 1 < s.order.length ? s.order[s.pos + 1] : s.repeat === "all" && s.order.length ? s.order[0] : -1;
+    const nxt = nextIdx >= 0 ? s.queue[nextIdx] : null;
+    if (!nxt || nxt.id === loadedId.current || preloadedId.current === nxt.id) return;
+    try {
+      const a = preloadRef.current ?? new Audio();
+      preloadRef.current = a;
+      a.preload = "auto";
+      a.muted = true;
+      a.src = streamUrl(nxt.id, prefsRef.current.quality);
+      preloadedId.current = nxt.id;
+    } catch {
+      /* preload is a nicety — never break playback for it */
+    }
+  }, [current, playing, st.pos, st.order, prefs.quality]);
+
+  useEffect(
+    () => () => {
+      const a = preloadRef.current;
+      if (a) {
+        a.pause();
+        a.removeAttribute("src");
+        a.load();
+      }
+    },
+    [],
+  );
 
   /* ----- persistence / continuation ----- */
   useEffect(() => {
@@ -458,7 +524,7 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
 
   return (
     <PlayerCtx.Provider value={value}>
-      <audio ref={audioRef} preload="metadata" playsInline />
+      <audio ref={audioRef} preload="auto" playsInline />
       {children}
     </PlayerCtx.Provider>
   );

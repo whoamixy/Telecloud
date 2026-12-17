@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLogs, botState, playlistTracks, plays, settings, trackVersions, tracks } from "@/db/schema";
 import { mimeForExt } from "@/audio_engine/quality";
 import { captionToRecords, parseCaption } from "./caption";
+import { isSameSong, type SongMeta } from "@/lib/dedup";
+import { detectLanguage } from "@/lib/language";
 import type { TgMessage } from "@/lib/telegram";
 
 export type TrackRow = typeof tracks.$inferSelect;
@@ -100,6 +102,45 @@ export async function upsertVersion(v: typeof trackVersions.$inferInsert) {
 export async function findByHash(sha: string) {
   const [t] = await db.select().from(tracks).where(eq(tracks.sha256, sha));
   return t ?? null;
+}
+
+/**
+ * Near-duplicate lookup: same normalized title + artist + duration as an
+ * existing (non-trashed) track. Compared in JS because normalization is
+ * script-aware; personal-library scale, only run when creating a new track.
+ */
+export async function findSimilarTrack(m: SongMeta) {
+  const rows = await db
+    .select({ id: tracks.id, title: tracks.title, artist: tracks.artist, durationSec: tracks.durationSec })
+    .from(tracks)
+    .where(isNull(tracks.deletedAt));
+  return rows.find((r) => isSameSong(m, r)) ?? null;
+}
+
+/** Detect + store the language section for rows that predate language tagging. */
+export async function backfillLanguages(batch = 500): Promise<number> {
+  let total = 0;
+  for (let round = 0; round < 20; round++) {
+    const rows = await db
+      .select({
+        id: tracks.id,
+        title: tracks.title,
+        artist: tracks.artist,
+        album: tracks.album,
+        originalFilename: tracks.originalFilename,
+      })
+      .from(tracks)
+      .where(isNull(tracks.language))
+      .limit(batch);
+    if (!rows.length) break;
+    for (const r of rows) {
+      const lang = detectLanguage(r.title, r.artist, r.album, r.originalFilename);
+      await db.update(tracks).set({ language: lang }).where(eq(tracks.id, r.id));
+    }
+    total += rows.length;
+    if (rows.length < batch) break;
+  }
+  return total;
 }
 
 export async function getTrack(id: string) {

@@ -16,6 +16,7 @@ export function serializeTrack(t: TrackRow) {
     title: t.title,
     artist: t.artist,
     album: t.album,
+    language: t.language,
     trackNo: t.trackNo,
     year: t.year,
     durationSec: t.durationSec,
