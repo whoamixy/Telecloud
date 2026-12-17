@@ -407,27 +407,81 @@ export const OWNER_COMMANDS = [
   { command: "help", description: "View Instructions" },
 ];
 
-export async function configureBot() {
+/** Bot tokens look like `123456789:AA-…`. Loose enough for test tokens, strict enough to catch paste damage. */
+export const BOT_TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
+
+/**
+ * Offline pre-flight check so a bad environment variable fails with an
+ * actionable message instead of Telegram's bare `Not Found` (Telegram answers
+ * 404 for any URL whose bot-token segment it does not recognize — wrong token,
+ * quoted/spaced token, or a TELEGRAM_API_BASE that is not the Bot API).
+ */
+export function assertBootConfig(c: { botToken: string; ownerId: string }): void {
+  if (!BOT_TOKEN_RE.test(c.botToken)) {
+    throw new Error(
+      `TELEGRAM_BOT_TOKEN is set but malformed — expected "<digits>:<secret>" with no quotes or spaces (length ${c.botToken.length}). Fix the environment variable.`,
+    );
+  }
+  if (!/^\d+$/.test(c.ownerId)) {
+    throw new Error(
+      `OWNER_TELEGRAM_ID must be a numeric Telegram id (got "${c.ownerId.slice(0, 40)}") — usernames are not accepted.`,
+    );
+  }
+}
+
+/** Adds method/host context to Telegram's unhelpful `Not Found` during boot. Never includes the token. */
+export function describeBootApiError(method: string, apiBase: string, e: unknown): Error {
+  if (e instanceof TelegramError && e.code === 404) {
+    return new Error(
+      `Telegram API at ${apiBase} answered 404 Not Found for ${method} — TELEGRAM_BOT_TOKEN is invalid or expired, or TELEGRAM_API_BASE is wrong (cloud API: https://api.telegram.org).`,
+    );
+  }
+  return e instanceof Error ? e : new Error(String(e));
+}
+
+/**
+ * Registers webhook, command menu and menu button at boot.
+ * Returns false when the bot is not configured (nothing to do) — the caller logs that.
+ *
+ * Every step is attempted even if an earlier one fails (the webhook is what makes
+ * the bot respond, so a setMyCommands problem must not leave it unregistered);
+ * the first error is thrown afterwards.
+ */
+export async function configureBot(): Promise<boolean> {
   const c = cfg();
-  if (!c.botToken || !c.ownerId) return;
+  if (!c.botToken || !c.ownerId) return false;
+  assertBootConfig(c);
+
+  const errors: Error[] = [];
+  const step = async (method: string, params: Record<string, unknown>) => {
+    try {
+      await call(method, params);
+    } catch (e) {
+      if (errors.length === 0) errors.push(describeBootApiError(method, c.apiBase, e));
+    }
+  };
+
+  // Webhook first: updates only flow once it is registered.
+  if (c.publicUrl.startsWith("https://") && c.webhookSecret) {
+    await step("setWebhook", {
+      url: `${c.publicUrl}/api/telegram/webhook`,
+      secret_token: c.webhookSecret,
+      allowed_updates: ["message", "callback_query", "channel_post"],
+      drop_pending_updates: false,
+    });
+  }
   // Public scope: nothing is advertised to strangers.
-  await call("setMyCommands", { commands: [], scope: { type: "default" } });
-  await call("setMyCommands", {
+  await step("setMyCommands", { commands: [], scope: { type: "default" } });
+  await step("setMyCommands", {
     commands: OWNER_COMMANDS,
     scope: { type: "chat", chat_id: Number(c.ownerId) },
   });
   if (c.publicUrl.startsWith("https://")) {
-    await call("setChatMenuButton", {
+    await step("setChatMenuButton", {
       chat_id: Number(c.ownerId),
       menu_button: { type: "web_app", text: "Music", web_app: { url: c.publicUrl } },
     });
-    if (c.webhookSecret) {
-      await call("setWebhook", {
-        url: `${c.publicUrl}/api/telegram/webhook`,
-        secret_token: c.webhookSecret,
-        allowed_updates: ["message", "callback_query", "channel_post"],
-        drop_pending_updates: false,
-      });
-    }
   }
+  if (errors.length > 0) throw errors[0];
+  return true;
 }

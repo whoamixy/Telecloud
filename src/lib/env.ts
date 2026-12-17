@@ -1,25 +1,47 @@
 /**
+ * Trim and drop one pair of surrounding quotes. Dashboard pastes (Railway,
+ * docker compose, .env editors) frequently wrap values as `"…"` — without this
+ * the quotes become part of the Telegram Bot API URL and Telegram answers
+ * `404 Not Found`, which surfaced at boot as `[boot] bot configuration failed: Not Found`.
+ */
+function clean(v: string | undefined): string {
+  let s = (v ?? "").trim();
+  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+/** Railway publishes the app domain as an env var; use it when PUBLIC_BASE_URL is not set. */
+function railwayPublicUrl(): string {
+  const d = clean(process.env.RAILWAY_PUBLIC_DOMAIN) || clean(process.env.RAILWAY_STATIC_URL);
+  if (!d) return "";
+  return /^https?:\/\//.test(d) ? d : `https://${d}`;
+}
+
+/**
  * Central, server-only configuration. Secrets are read from process.env at call time
  * and are never exposed to the browser bundle.
  */
 export function cfg() {
-  const apiBase = (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/+$/, "");
+  const apiBase = (clean(process.env.TELEGRAM_API_BASE) || "https://api.telegram.org").replace(/\/+$/, "");
+  const botToken = clean(process.env.TELEGRAM_BOT_TOKEN);
   return {
-    botToken: process.env.TELEGRAM_BOT_TOKEN || "",
-    ownerId: process.env.OWNER_TELEGRAM_ID || "",
-    storageChatId: process.env.STORAGE_CHAT_ID || "",
-    webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET || "",
-    sessionSecret: process.env.SESSION_SECRET || "",
-    publicUrl: (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, ""),
+    botToken,
+    ownerId: clean(process.env.OWNER_TELEGRAM_ID),
+    storageChatId: clean(process.env.STORAGE_CHAT_ID),
+    webhookSecret: clean(process.env.TELEGRAM_WEBHOOK_SECRET),
+    sessionSecret: clean(process.env.SESSION_SECRET),
+    publicUrl: (clean(process.env.PUBLIC_BASE_URL) || railwayPublicUrl()).replace(/\/+$/, ""),
     apiBase,
     // Local Bot API Server (`telegram-bot-api --local`) returns absolute file paths.
     isLocalApi: apiBase !== "https://api.telegram.org",
-    localFilesDir: process.env.TELEGRAM_LOCAL_FILES_DIR || "",
-    tmpDir: process.env.TMP_PROCESSING_DIR || "",
-    ffmpegPath: process.env.FFMPEG_PATH || "ffmpeg",
+    localFilesDir: clean(process.env.TELEGRAM_LOCAL_FILES_DIR),
+    tmpDir: clean(process.env.TMP_PROCESSING_DIR),
+    ffmpegPath: clean(process.env.FFMPEG_PATH) || "ffmpeg",
     // Dev-only preview auth. Automatically disabled as soon as a bot token is configured.
-    allowDevAuth: process.env.ALLOW_DEV_AUTH === "true" && !process.env.TELEGRAM_BOT_TOKEN,
-    maxDownloadBytes: Number(process.env.MAX_DOWNLOAD_BYTES || 0),
+    allowDevAuth: process.env.ALLOW_DEV_AUTH === "true" && !botToken,
+    maxDownloadBytes: Number(clean(process.env.MAX_DOWNLOAD_BYTES) || 0),
   };
 }
 

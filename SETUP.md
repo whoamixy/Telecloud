@@ -5,12 +5,12 @@
 | Variable | Needed | Value |
 |---|---|---|
 | `DATABASE_URL` | yes (also for `npm run build`) | `postgresql://USER:PASS@HOST:5432/app_db`. Docker Compose overrides it. |
-| `TELEGRAM_BOT_TOKEN` | yes | From @BotFather → `/newbot`. Press **Start** in your bot's chat afterwards. |
+| `TELEGRAM_BOT_TOKEN` | yes | From @BotFather → `/newbot`. Exact `<digits>:<secret>` value — no quotes or spaces. Press **Start** in your bot's chat afterwards. |
 | `OWNER_TELEGRAM_ID` | yes | Your numeric id (ask @userinfobot). |
 | `STORAGE_CHAT_ID` | yes | Private channel id, `-100…`. Bot must be admin: Post + Pin messages; Delete only if you want `/delete_track`. |
 | `TELEGRAM_WEBHOOK_SECRET` | yes | `openssl rand -hex 32` |
 | `SESSION_SECRET` | yes | `openssl rand -hex 32` (a different one) |
-| `PUBLIC_BASE_URL` | yes for bot + Mini App | Your public `https://…` URL, no trailing slash. Replace the example value. |
+| `PUBLIC_BASE_URL` | yes for bot + Mini App | Your public `https://…` URL, no trailing slash. Replace the example value. On Railway it can stay unset: `https://$RAILWAY_PUBLIC_DOMAIN` is used automatically. |
 | `TELEGRAM_API_BASE` | optional | Local Bot API Server URL. Unset = cloud API. Compose sets it. |
 | `TELEGRAM_LOCAL_FILES_DIR` | with local API | Folder shared with the Bot API server, same path in both. Compose sets it. |
 | `TMP_PROCESSING_DIR` | optional | Temporary job folder. |
@@ -61,7 +61,15 @@ No `api_id`/`hash`? Delete the `telegram-bot-api` service, the two `TELEGRAM_API
 `app.environment` and the `botapi` volume lines. You are then on the cloud API (see limits below).
 
 Railway or similar: deploy the Dockerfile, add PostgreSQL, set the required variables, set the domain's target port to 3000,
-and use that domain as `PUBLIC_BASE_URL`. Leave `TELEGRAM_API_BASE` unset.
+and use that domain as `PUBLIC_BASE_URL` (or leave it unset — `https://$RAILWAY_PUBLIC_DOMAIN` is picked up automatically).
+Leave `TELEGRAM_API_BASE` unset (cloud API).
+
+**Troubleshooting `[boot] bot configuration failed: …`:** the message names the failing Telegram method and the variable
+to check. `404 Not Found` means Telegram did not recognize the request URL: almost always a wrong `TELEGRAM_BOT_TOKEN`
+(paste the exact `<digits>:<secret>` — stray quotes/spaces are stripped automatically, but a wrong value cannot be guessed)
+or a `TELEGRAM_API_BASE` that is not the Bot API. `fetch failed` means the server cannot reach Telegram (network or
+`TELEGRAM_API_BASE` pointing at a Bot API server that is not running). The webhook is registered first at boot, so once
+the variables are correct a restart logs `[boot] Telegram bot configured` and the bot starts replying.
 
 ## 4. How the parts fit
 
