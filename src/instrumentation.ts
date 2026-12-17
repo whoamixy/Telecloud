@@ -6,7 +6,12 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.STORAGE_CHAT_ID) return;
+  const botVarsSet =
+    (process.env.TELEGRAM_BOT_TOKEN ?? "").trim() !== "" && (process.env.STORAGE_CHAT_ID ?? "").trim() !== "";
+  if (!botVarsSet) {
+    console.log("[boot] Telegram bot skipped — TELEGRAM_BOT_TOKEN / STORAGE_CHAT_ID not set");
+    return;
+  }
 
   const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
   void (async () => {
@@ -19,8 +24,12 @@ export async function register() {
     }
     try {
       const { configureBot } = await import("@/lib/telegram");
-      await configureBot();
-      console.log("[boot] Telegram bot configured");
+      const configured = await configureBot();
+      console.log(
+        configured
+          ? "[boot] Telegram bot configured"
+          : "[boot] Telegram bot skipped — TELEGRAM_BOT_TOKEN / OWNER_TELEGRAM_ID not set",
+      );
     } catch (e) {
       console.error("[boot] bot configuration failed:", (e as Error).message);
     }
