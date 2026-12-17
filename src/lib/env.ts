@@ -32,6 +32,9 @@ export function cfg() {
     storageChatId: clean(process.env.STORAGE_CHAT_ID),
     webhookSecret: clean(process.env.TELEGRAM_WEBHOOK_SECRET),
     sessionSecret: clean(process.env.SESSION_SECRET),
+    // Optional passcode gate for destructive actions (bot delete/purge, sensitive API).
+    // Unset = gate disabled (confirmation steps still apply).
+    adminPasscode: clean(process.env.ADMIN_PASSCODE),
     publicUrl: (clean(process.env.PUBLIC_BASE_URL) || railwayPublicUrl()).replace(/\/+$/, ""),
     apiBase,
     // Local Bot API Server (`telegram-bot-api --local`) returns absolute file paths.
@@ -58,6 +61,7 @@ export function configStatus() {
     storageChannel: Boolean(c.storageChatId),
     webhookSecret: Boolean(c.webhookSecret),
     sessionSecret: Boolean(c.sessionSecret),
+    adminPasscode: Boolean(c.adminPasscode),
     publicUrl: Boolean(c.publicUrl),
     localBotApi: c.isLocalApi,
   };

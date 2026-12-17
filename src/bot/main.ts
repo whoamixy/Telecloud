@@ -19,7 +19,7 @@ import {
   setQuality,
   trackById,
 } from "./commands";
-import { handleDeleteCallback, handleDeleteText, startDelete } from "./commands/delete";
+import { cmdRestore, cmdTrash, handleDeleteCallback, handleDeleteText, startDelete, startPurge } from "./commands/delete";
 import { handleIncomingAudio } from "./handlers/media";
 
 const seen = new Set<number>();
@@ -97,6 +97,12 @@ export async function handleUpdate(u: TgUpdate) {
         return cmdStats(chatId);
       case "delete_track":
         return startDelete(chatId);
+      case "trash":
+        return cmdTrash(chatId);
+      case "restore":
+        return cmdRestore(chatId, arg);
+      case "purge":
+        return startPurge(chatId);
       case "help":
         return cmdHelp(chatId);
       case "cancel":
@@ -115,7 +121,7 @@ export async function handleUpdate(u: TgUpdate) {
       await clearBotState(String(chatId));
       return cmdSearch(chatId, text);
     }
-    if (st && st.state.startsWith("del_")) return handleDeleteText(chatId, text, st.state, st.data);
+    if (st && /^(del_|purge_|restore_)/.test(st.state)) return handleDeleteText(chatId, text, st.state, st.data);
     return void (await sendMessage(chatId, "Send me an audio file to back it up, or use /help."));
   }
 }

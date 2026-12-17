@@ -10,6 +10,7 @@
 | `STORAGE_CHAT_ID` | yes | Private channel id, `-100…`. Bot must be admin: Post + Pin messages; Delete only if you want `/delete_track`. |
 | `TELEGRAM_WEBHOOK_SECRET` | yes | `openssl rand -hex 32` |
 | `SESSION_SECRET` | yes | `openssl rand -hex 32` (a different one) |
+| `ADMIN_PASSCODE` | recommended | Passcode for destructive actions (bot `/delete_track`, `/purge`, `POST /api/recovery/reindex`). Unset = passcode layer disabled; typed confirmations still apply. |
 | `PUBLIC_BASE_URL` | yes for bot + Mini App | Your public `https://…` URL, no trailing slash. Replace the example value. On Railway it can stay unset: `https://$RAILWAY_PUBLIC_DOMAIN` is used automatically. |
 | `TELEGRAM_API_BASE` | optional | Local Bot API Server URL. Unset = cloud API. Compose sets it. |
 | `TELEGRAM_LOCAL_FILES_DIR` | with local API | Folder shared with the Bot API server, same path in both. Compose sets it. |
@@ -133,3 +134,52 @@ WARNING: the end-to-end test **erases every table** in that `app_db`. Use a thro
 - `.env.example`: added the Compose variables.
 - `/api/stream/[id]`: a "file is too big" error no longer marks the copy as missing.
 - `tests/e2e/fake-ffmpeg.sh`: restored the executable bit.
+
+## 8. Playback diagnostics & deletion protection
+
+### Playback troubleshooting (`[stream]` logs)
+
+The server logs one line per streaming attempt — never the bot token or full file ids:
+
+- `[stream] track=… attempt=1/3 quality=original file=AgACAA…(52) failed: 400 Bad Request: file is too big`
+  → the cloud Bot API cannot download files above 20 MB. The proxy automatically falls back to a
+  smaller stored copy; the response header `x-served-quality` shows which copy served the request.
+- `[stream] all N candidates failed track=…: quality:code:message | …` → every stored copy failed; the
+  joined Telegram error codes identify the cause (`404` = file deleted from Telegram → run `/recovery`
+  or re-upload; `fetch failed` = the server cannot reach `api.telegram.org`).
+- `[verify] … transient Telegram/network error — status left as "stored"` → hourly backup verification
+  hit a rate limit or network blip and deliberately did **not** mark the file missing.
+- `[verify] … file is gone on Telegram — marked missing` → Telegram confirmed the file is really gone.
+
+In the player, errors surface the server's `detail`: `401` session expired, `404` (missing **or in the
+Trash**, with recovery hint), `502` Telegram error. Streaming supports HTTP Range (seeking) and returns
+`accept-ranges: bytes` + `content-range` on `206`; audio is same-origin so no CORS headers are needed.
+
+### Deletion protection
+
+| Step | Command / endpoint | Gate |
+|---|---|---|
+| Move ONE track to Trash (soft delete) | bot `/delete_track` | owner-only + optional `ADMIN_PASSCODE` + review + typed `DELETE <id>` |
+| List the Trash | bot `/trash` | owner-only |
+| Restore from Trash | bot `/restore <id>` | owner-only, non-destructive |
+| Permanent erase | bot `/purge <id>` | track must be in Trash + optional `ADMIN_PASSCODE` + typed `PURGE <id>` |
+| Rebuild index | `POST /api/recovery/reindex` | owner session + `x-admin-passcode` header when `ADMIN_PASSCODE` is set |
+
+Soft delete hides the track from every listing (app + bot) but leaves its Telegram messages untouched;
+only an explicit `/purge` erases them. Every step — including denied passcodes (`access.denied`) — is
+written to `audit_logs` (actor, action, target id, details).
+
+### Realistic Telegram channel protection
+
+Telegram channels have no in-channel password prompt — a channel owner/admin can always delete messages
+manually. What this system does instead:
+
+1. **Tight bot rights** — grant the bot only what it needs: *Post* + *Pin messages*; grant *Delete
+   messages* only if you want `/purge` (without it, purge reports failures and keeps the index entry).
+2. **Automated mirror & verification** — every stored file carries a machine-readable caption; a pinned
+   **catalog snapshot** mirrors the whole index inside the channel; `verifyBackups` (hourly + `/backup`
+   → *Verify now*) checks reachability and only marks a copy missing when Telegram confirms it is gone.
+3. **Recovery / re-sync** — `/recovery` (or `POST /api/recovery/reindex`, passcode-gated) restores from
+   the snapshot and re-scans storage messages; the database is only a rebuildable index.
+4. **Soft-delete + audit** — nothing is erased immediately: Trash → passcode + typed confirmation →
+   purge, with a full audit trail.

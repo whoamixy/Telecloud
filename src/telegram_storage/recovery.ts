@@ -5,7 +5,7 @@ import { cfg } from "@/lib/env";
 import {
   downloadToFile,
   editJsonDocument,
-  fileReachable,
+  checkFileReachable,
   forwardMessage,
   deleteMessage,
   getChat,
@@ -237,8 +237,13 @@ export async function reindexFromTelegram(opts: { scanLimit?: number; actor?: st
   }
 }
 
-/** Verify stored versions are still reachable on Telegram. Oldest-verified first. */
-export async function verifyBackups(limit = 25): Promise<{ checked: number; ok: number; missing: number }> {
+/**
+ * Verify stored versions are still reachable on Telegram. Oldest-verified first.
+ * Only a DEFINITE "file not found" marks a copy missing — rate limits (429),
+ * 5xx and network failures are counted as `transient` and leave the status
+ * untouched, so a Telegram blip can no longer hide healthy files from playback.
+ */
+export async function verifyBackups(limit = 25): Promise<{ checked: number; ok: number; missing: number; transient: number }> {
   const rows = await db
     .select()
     .from(trackVersions)
@@ -247,22 +252,34 @@ export async function verifyBackups(limit = 25): Promise<{ checked: number; ok: 
     .limit(limit);
   let ok = 0;
   let missing = 0;
+  let transient = 0;
   const touched = new Set<string>();
   for (const v of rows) {
-    const reachable = await fileReachable(v.telegramFileId);
-    if (reachable) {
-      ok++;
-      await db.update(trackVersions).set({ status: "verified", verifiedAt: new Date() }).where(eq(trackVersions.id, v.id));
-    } else {
-      missing++;
-      await db.update(trackVersions).set({ status: "missing", verifiedAt: new Date() }).where(eq(trackVersions.id, v.id));
+    try {
+      const state = await checkFileReachable(v.telegramFileId);
+      if (state === "ok") {
+        ok++;
+        await db.update(trackVersions).set({ status: "verified", verifiedAt: new Date() }).where(eq(trackVersions.id, v.id));
+      } else if (state === "missing") {
+        missing++;
+        await db.update(trackVersions).set({ status: "missing", verifiedAt: new Date() }).where(eq(trackVersions.id, v.id));
+        console.warn(`[verify] ${v.trackId}/${v.quality} msg #${v.telegramMessageId}: file is gone on Telegram — marked missing`);
+      } else {
+        transient++;
+        console.warn(
+          `[verify] ${v.trackId}/${v.quality} msg #${v.telegramMessageId}: transient Telegram/network error — status left as "${v.status}"`,
+        );
+      }
+      touched.add(v.trackId);
+    } catch (e) {
+      transient++;
+      console.warn(`[verify] ${v.trackId}/${v.quality}: unexpected error, status unchanged — ${(e as Error).message}`);
     }
-    touched.add(v.trackId);
     await new Promise((r) => setTimeout(r, 60));
   }
   for (const id of touched) await refreshTrackStatus(id);
-  await setSetting("last_verification", { at: new Date().toISOString(), checked: rows.length, ok, missing });
-  return { checked: rows.length, ok, missing };
+  await setSetting("last_verification", { at: new Date().toISOString(), checked: rows.length, ok, missing, transient });
+  return { checked: rows.length, ok, missing, transient };
 }
 
 export async function backupSummary() {

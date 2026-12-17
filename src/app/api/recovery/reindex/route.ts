@@ -1,4 +1,4 @@
-import { guard, isResponse } from "@/lib/auth";
+import { guard, isResponse, requireAdminPasscode } from "@/lib/auth";
 import { json } from "@/lib/api";
 import { telegramConfigured } from "@/lib/env";
 import { audit } from "@/telegram_storage/indexer";
@@ -10,6 +10,12 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const g = guard(req, { bucket: "reindex", limit: 6 });
   if (isResponse(g)) return g;
+  // Sensitive maintenance: when ADMIN_PASSCODE is set, require it (audited on denial).
+  const gate = requireAdminPasscode(req);
+  if (gate) {
+    await audit(g.owner, "access.denied", null, { endpoint: "recovery.reindex", reason: "bad_passcode" });
+    return gate;
+  }
   if (!telegramConfigured()) return json({ error: "telegram_not_configured", detail: "Configure bot token, owner id and storage channel first." }, { status: 409 });
   if ((globalThis as { __pmcReindexing?: boolean }).__pmcReindexing) return json({ started: false, detail: "Already running" }, { status: 202 });
   await audit(g.owner, "recovery.reindex.requested");

@@ -325,11 +325,13 @@ export function PlayerProvider({ prefs, children }: { prefs: Prefs; children: Re
             if (!r.ok) {
               const j = (await r.json().catch(() => null)) as { error?: string; detail?: string; recovery?: string } | null;
               detail =
-                r.status === 404
-                  ? "Not available in storage right now — check Backup status in Settings and run recovery."
-                  : r.status === 502
-                    ? `Telegram storage did not return the file. ${j?.recovery ?? ""}`
-                    : j?.detail || detail;
+                r.status === 401
+                  ? "Session expired — reopen the app to sign in again."
+                  : r.status === 404
+                    ? j?.detail || "Not available in storage right now — check Backup status in Settings and run recovery."
+                    : r.status === 502
+                      ? `Telegram storage did not return the file. ${j?.recovery ?? ""}`
+                      : j?.detail || detail;
             }
           } catch {
             detail = "Network error while loading audio.";
