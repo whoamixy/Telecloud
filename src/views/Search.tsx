@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Empty, I, Spinner } from "@/components/ui";
+import { Empty, I, SkeletonList, Spinner } from "@/components/ui";
 import { TrackList } from "@/components/TrackRow";
 import { useInfinite } from "@/hooks/useInfinite";
 import type { Track } from "@/services/api";
@@ -44,7 +44,7 @@ export default function Search() {
   return (
     <div className="pb-6">
       <header className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
-        <h1 className="font-serif text-[34px] leading-none tracking-tight text-[var(--ink)]">Search</h1>
+        <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Search</h1>
         <div className="relative mt-5">
           <I.Search width={18} height={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--mute)]" />
           <input
@@ -55,7 +55,7 @@ export default function Search() {
             autoCapitalize="none"
             autoCorrect="off"
             placeholder="Title, artist, album or filename"
-            className="h-12 w-full rounded-2xl bg-white/[0.05] pl-11 pr-4 text-[16px] text-[var(--ink)] outline-none ring-1 ring-white/[0.08] placeholder:text-[var(--mute)]/70 focus:ring-[var(--gold)]/60"
+            className="h-12 w-full rounded-[14px] bg-[var(--fill)] pl-11 pr-4 text-[16px] text-[var(--ink)] outline-none ring-1 ring-[var(--sep)] placeholder:text-[var(--mute)] focus:ring-[var(--accent)]"
           />
         </div>
       </header>
@@ -65,7 +65,7 @@ export default function Search() {
             <div className="px-5">
               <div className="mb-2 text-[12px] uppercase tracking-[0.2em] text-[var(--mute)]">Recent searches</div>
               {recent.map((r) => (
-                <button key={r} onClick={() => setQ(r)} className="block w-full border-b border-white/[0.05] py-3 text-left text-[15px] text-[var(--ink)]">
+                <button key={r} onClick={() => setQ(r)} className="block w-full border-b border-[var(--sep)] py-3 text-left text-[15px] text-[var(--ink)] last:border-b-0">
                   {r}
                 </button>
               ))}
@@ -73,6 +73,8 @@ export default function Search() {
           ) : (
             <Empty title="Find anything">Partial matches work — try “hot”, an artist or part of a filename.</Empty>
           )
+        ) : items.length === 0 && loading ? (
+          <SkeletonList rows={5} />
         ) : items.length === 0 && !loading ? (
           <Empty title="No matches">Nothing in your library matches “{term}”.</Empty>
         ) : (

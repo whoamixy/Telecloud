@@ -1,12 +1,23 @@
 "use client";
 import { useState } from "react";
-import { Artwork, Empty, Pill, Spinner } from "@/components/ui";
+import { Artwork, Empty, I, Pill, SkeletonList, Spinner } from "@/components/ui";
 import { TrackList } from "@/components/TrackRow";
-import { useApp } from "@/components/app-context";
+import { useApp, type LibraryMode } from "@/components/app-context";
 import { useInfinite } from "@/hooks/useInfinite";
 import type { Album, Artist, Track } from "@/services/api";
+import Playlists from "@/views/Playlists";
 
-type Mode = "songs" | "albums" | "artists" | "recent" | "played" | "favorites";
+/** Header gear — Settings opens from here (Apple-style account button). */
+function SettingsButton() {
+  const { setTab } = useApp();
+  return (
+    <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-1 grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
+      <I.Gear width={22} height={22} />
+    </button>
+  );
+}
+
+type Mode = LibraryMode;
 const MODES: { id: Mode; label: string }[] = [
   { id: "songs", label: "Songs" },
   { id: "albums", label: "Albums" },
@@ -14,6 +25,7 @@ const MODES: { id: Mode; label: string }[] = [
   { id: "recent", label: "Recently added" },
   { id: "played", label: "Recently played" },
   { id: "favorites", label: "Favorites" },
+  { id: "playlists", label: "Playlists" },
 ];
 
 type Lang = "all" | "bn" | "en" | "hi";
@@ -41,6 +53,14 @@ function Songs({ mode }: { mode: "songs" | "recent" | "played" | "favorites" }) 
     (o) => `${q}${q.includes("?") ? "&" : "?"}offset=${o}&limit=40${langQ}`,
     [mode, revision, activeLang],
   );
+  if (!items.length && loading) {
+    return (
+      <>
+        {mode === "songs" && <LangChips lang={lang} setLang={setLang} />}
+        <SkeletonList rows={7} />
+      </>
+    );
+  }
   if (!items.length && !loading) {
     const emptyTitle =
       activeLang !== "all"
@@ -84,6 +104,18 @@ function LangChips({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }
 function Albums() {
   const { open } = useApp();
   const { items, hasMore, loading, sentinel } = useInfinite<Album>((o) => `/api/library/albums?offset=${o}&limit=30`, []);
+  if (!items.length && loading)
+    return (
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-5">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i}>
+            <div className="skeleton aspect-square w-full rounded-[14px]" />
+            <div className="skeleton mt-2.5 h-3.5 w-4/5 rounded-full" />
+            <div className="skeleton mt-1.5 h-3 w-3/5 rounded-full" />
+          </div>
+        ))}
+      </div>
+    );
   if (!items.length && !loading) return <Empty title="No albums yet">Albums appear as music is added.</Empty>;
   return (
     <>
@@ -91,7 +123,7 @@ function Albums() {
         {items.map((a) => (
           <button key={`${a.album}|${a.artist}`} onClick={() => open({ kind: "album", album: a.album, artist: a.artist })} className="text-left active:opacity-70">
             <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full" rounded="rounded-xl" />
-            <div className="mt-2 truncate font-serif text-[16px] text-[var(--ink)]">{a.album}</div>
+            <div className="mt-2 truncate text-[15.5px] font-semibold text-[var(--ink)]">{a.album}</div>
             <div className="truncate text-[12.5px] text-[var(--mute)]">{a.artist} · {a.tracks} {a.tracks === 1 ? "track" : "tracks"}</div>
           </button>
         ))}
@@ -104,6 +136,7 @@ function Albums() {
 function Artists() {
   const { open } = useApp();
   const { items, hasMore, loading, sentinel } = useInfinite<Artist>((o) => `/api/library/artists?offset=${o}&limit=40`, []);
+  if (!items.length && loading) return <SkeletonList rows={6} />;
   if (!items.length && !loading) return <Empty title="No artists yet" />;
   return (
     <>
@@ -121,12 +154,17 @@ function Artists() {
   );
 }
 
-export default function Library() {
-  const [mode, setMode] = useState<Mode>("songs");
+export default function Library({ initialMode, onModeChange }: { initialMode?: LibraryMode; onModeChange?: (m: LibraryMode) => void }) {
+  const [mode, setModeRaw] = useState<Mode>(initialMode ?? "songs");
+  const setMode = (m: Mode) => {
+    setModeRaw(m);
+    onModeChange?.(m);
+  };
   return (
     <div className="pb-6">
-      <header className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
-        <h1 className="font-serif text-[34px] leading-none tracking-tight text-[var(--ink)]">Library</h1>
+      <header className="flex items-start justify-between px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
+        <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Library</h1>
+        <SettingsButton />
       </header>
       <div className="no-scrollbar sticky top-0 z-20 mt-4 flex gap-2 overflow-x-auto bg-[var(--bg)]/90 px-5 py-2.5 backdrop-blur-md">
         {MODES.map((m) => (
@@ -135,7 +173,9 @@ export default function Library() {
           </Pill>
         ))}
       </div>
-      <div className="pt-2">{mode === "albums" ? <Albums /> : mode === "artists" ? <Artists /> : <Songs mode={mode} />}</div>
+      <div className="pt-2">
+        {mode === "playlists" ? <Playlists embedded /> : mode === "albums" ? <Albums /> : mode === "artists" ? <Artists /> : <Songs mode={mode} />}
+      </div>
     </div>
   );
 }

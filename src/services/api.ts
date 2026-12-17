@@ -23,7 +23,7 @@ export type Page<T> = { items: T[]; hasMore: boolean; total?: number };
 export type Album = { album: string; artist: string; tracks: number; year?: number | null; coverTrackId: string | null; durationSec?: number };
 export type Artist = { artist: string; tracks: number; albums: number; coverTrackId: string | null };
 export type PlaylistSummary = { id: number; name: string; tracks: number; durationSec: number; covers: string[] };
-export type Prefs = { quality: Quality; autoplayNext: boolean; resume: boolean; theme: "obsidian" | "graphite" };
+export type Prefs = { quality: Quality; autoplayNext: boolean; resume: boolean; theme: "obsidian" | "graphite" | "light" | "auto" };
 
 export type QualityRow = {
   quality: Quality;

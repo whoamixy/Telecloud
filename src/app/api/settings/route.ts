@@ -32,7 +32,7 @@ export async function PUT(req: Request) {
   if (body.quality && ["low", "high", "lossless", "hifi"].includes(body.quality)) next.quality = body.quality;
   if (typeof body.autoplayNext === "boolean") next.autoplayNext = body.autoplayNext;
   if (typeof body.resume === "boolean") next.resume = body.resume;
-  if (body.theme === "obsidian" || body.theme === "graphite") next.theme = body.theme;
+    if (body.theme === "obsidian" || body.theme === "graphite" || body.theme === "light" || body.theme === "auto") next.theme = body.theme;
   await setSetting("prefs", next);
   await audit(g.owner, "settings.update", null, { changed: Object.keys(body) });
   return json({ prefs: { ...DEFAULT_PREFS, ...next } });
