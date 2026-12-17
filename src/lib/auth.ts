@@ -112,6 +112,38 @@ export function authenticate(req: Request): string | null {
   return verifySession(token);
 }
 
+/* ------------------------- destructive-action passcode --------------------- */
+
+/**
+ * Constant-time check for the optional ADMIN_PASSCODE gate that protects
+ * destructive actions (bot delete/purge, sensitive API endpoints).
+ * Returns true when the gate is disabled (ADMIN_PASSCODE unset).
+ */
+export function checkAdminPasscode(input: string | null | undefined): boolean {
+  const required = cfg().adminPasscode;
+  if (!required) return true;
+  if (input === null || input === undefined) return false;
+  const a = Buffer.from(String(input));
+  const b = Buffer.from(required);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Guard for sensitive API endpoints. Returns null when the request may proceed,
+ * otherwise a 403 Response (never reveals whether the passcode is merely wrong
+ * or missing). Callers should audit the denial.
+ */
+export function requireAdminPasscode(req: Request): Response | null {
+  if (!cfg().adminPasscode) return null;
+  const got = req.headers.get("x-admin-passcode") ?? "";
+  if (checkAdminPasscode(got)) return null;
+  return Response.json(
+    { error: "passcode_required", detail: "Wrong or missing x-admin-passcode header." },
+    { status: 403 },
+  );
+}
+
 /* ------------------------------ rate limiting ----------------------------- */
 
 type Bucket = { tokens: number; at: number };

@@ -19,6 +19,7 @@ export async function GET(req: Request) {
            (array_agg(id order by has_artwork desc))[1] as cover_track,
            bool_or(has_artwork) as has_artwork
     from ${tracks}
+    where ${tracks.deletedAt} is null
     group by artist
     order by lower(artist)
     limit ${limit + 1} offset ${offset}`);

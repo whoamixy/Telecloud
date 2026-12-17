@@ -1,4 +1,4 @@
-import { desc, ilike, or, sql, eq } from "drizzle-orm";
+import { and, desc, ilike, isNull, or, sql, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { tracks, trackVersions } from "@/db/schema";
 import { cfg } from "@/lib/env";
@@ -70,8 +70,9 @@ export async function setQuality(chatId: number, messageId: number | undefined, 
 
 const PAGE = 8;
 export async function libraryPage(chatId: number, page: number, messageId?: number) {
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(tracks);
-  const rows = await db.select().from(tracks).orderBy(desc(tracks.addedAt)).limit(PAGE).offset(page * PAGE);
+  const notTrashed = isNull(tracks.deletedAt);
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(tracks).where(notTrashed);
+  const rows = await db.select().from(tracks).where(notTrashed).orderBy(desc(tracks.addedAt)).limit(PAGE).offset(page * PAGE);
   const body = rows.length
     ? rows
         .map(
@@ -101,7 +102,12 @@ export async function cmdSearch(chatId: number, q: string) {
   const rows = await db
     .select()
     .from(tracks)
-    .where(or(ilike(tracks.title, like), ilike(tracks.artist, like), ilike(tracks.album, like), ilike(tracks.originalFilename, like)))
+    .where(
+      and(
+        isNull(tracks.deletedAt),
+        or(ilike(tracks.title, like), ilike(tracks.artist, like), ilike(tracks.album, like), ilike(tracks.originalFilename, like)),
+      ),
+    )
     .orderBy(desc(tracks.addedAt))
     .limit(10);
   await sendMessage(
@@ -178,7 +184,7 @@ export async function cmdStats(chatId: number) {
 export async function cmdHelp(chatId: number) {
   await sendMessage(
     chatId,
-    "📖 <b>Help</b>\n\n/start — Launch Personal Music Cloud\n/app — Open the premium player\n/upload — How to upload music\n/quality — Choose default audio quality\n/library — Browse your library\n/search &lt;text&gt; — Search music\n/backup — Backup &amp; verification status\n/recovery — Rebuild the library index from Telegram\n/stats — Storage statistics\n/delete_track — Owner-only, double-confirmed permanent deletion of ONE track\n\n<b>Uploading:</b> send or forward audio files. Originals are never altered; quality versions are stored as separate messages.\n\n<b>Note:</b> deletion protection is application-level. It cannot stop the Telegram account or channel owner (or anyone with their credentials) from deleting content.",
+    "📖 <b>Help</b>\n\n/start — Launch Personal Music Cloud\n/app — Open the premium player\n/upload — How to upload music\n/quality — Choose default audio quality\n/library — Browse your library\n/search &lt;text&gt; — Search music\n/backup — Backup &amp; verification status\n/recovery — Rebuild the library index from Telegram\n/stats — Storage statistics\n/delete_track — Owner-only, passcode-gated move of ONE track to Trash\n/trash — List trashed tracks\n/restore &lt;id&gt; — Bring a trashed track back\n/purge &lt;id&gt; — Owner-only, passcode-gated PERMANENT erase of a trashed track\n\n<b>Uploading:</b> send or forward audio files. Originals are never altered; quality versions are stored as separate messages.\n\n<b>Deletion safety:</b> deletion first moves the track to Trash (recoverable); permanent erase needs a separate /purge with its own passcode + typed confirmation. Every step is written to the audit log.\n\n<b>Note:</b> deletion protection is application-level. It cannot stop the Telegram account or channel owner (or anyone with their credentials) from deleting content.",
   );
 }
 

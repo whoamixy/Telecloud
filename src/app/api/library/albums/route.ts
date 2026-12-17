@@ -13,7 +13,9 @@ export async function GET(req: Request) {
   const offset = intParam(url, "offset", 0, 1_000_000);
   const limit = Math.max(1, intParam(url, "limit", 30, 100));
   const artist = url.searchParams.get("artist");
-  const filter = artist ? sql`where ${tracks.artist} = ${artist}` : sql``;
+  const filter = artist
+    ? sql`where ${tracks.deletedAt} is null and ${tracks.artist} = ${artist}`
+    : sql`where ${tracks.deletedAt} is null`;
   const rows = await db.execute(sql`
     select album, artist,
            count(*)::int as tracks,

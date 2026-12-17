@@ -292,13 +292,36 @@ export async function downloadToFile(fileId: string, dest: string): Promise<numb
 
 /** Cheap existence check: can Telegram still resolve this file id? */
 export async function fileReachable(fileId: string): Promise<boolean> {
+  return (await checkFileReachable(fileId)) === "ok";
+}
+
+export type Reachability = "ok" | "missing" | "transient";
+
+/**
+ * Classify a Telegram/file error. `missing` means Telegram definitively says the
+ * file is gone (safe to mark a version missing); `transient` means rate limits,
+ * 5xx, or network failures — the file may be perfectly fine, so callers must NOT
+ * change any state (this previously caused healthy files to be marked missing
+ * after a single network blip, breaking playback).
+ */
+export function classifyFileError(e: unknown): Reachability {
+  if (e instanceof TelegramError) {
+    if (/too big/i.test(e.message)) return "ok"; // exists, just not downloadable via the cloud Bot API
+    if (e.code === 404) return "missing";
+    if (e.code === 400 && /not found|wrong file_id|file not found/i.test(e.message)) return "missing";
+    return "transient"; // 429 rate limit, 5xx, other 400s
+  }
+  return "transient"; // fetch failures, unexpected shapes
+}
+
+/** Tri-state reachability check used by backup verification. */
+export async function checkFileReachable(fileId: string): Promise<Reachability> {
   pathCache.delete(fileId);
   try {
     await getFilePath(fileId);
-    return true;
+    return "ok";
   } catch (e) {
-    if (e instanceof TelegramError && /too big/i.test(e.message)) return true; // exists, just not downloadable via cloud API
-    return false;
+    return classifyFileError(e);
   }
 }
 
@@ -403,7 +426,10 @@ export const OWNER_COMMANDS = [
   { command: "backup", description: "Check Backup Status" },
   { command: "recovery", description: "Recover Library Index" },
   { command: "stats", description: "View Storage Statistics" },
-  { command: "delete_track", description: "Owner-only Permanent Deletion" },
+  { command: "delete_track", description: "Owner-only: move ONE track to Trash (passcode-gated)" },
+  { command: "trash", description: "List tracks in the Trash" },
+  { command: "restore", description: "Restore a track from the Trash" },
+  { command: "purge", description: "Owner-only: permanently erase a trashed track (passcode-gated)" },
   { command: "help", description: "View Instructions" },
 ];
 

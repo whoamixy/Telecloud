@@ -10,5 +10,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const { id } = await ctx.params;
   const t = await getTrack(id);
   if (!t) return json({ error: "not_found" }, { status: 404 });
+  if (t.deletedAt) return json({ error: "not_found", detail: "This track is in the Trash." }, { status: 404 });
   return json({ track: serializeTrack(t), ...(await qualityMatrix(t)) });
 }

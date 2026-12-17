@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
 import { serializeTrack } from "./api";
@@ -30,7 +30,7 @@ export type ListOpts = {
 };
 
 export async function listTracks(o: ListOpts) {
-  const conds: (SQL | undefined)[] = [];
+  const conds: (SQL | undefined)[] = [isNull(tracks.deletedAt)]; // Trash is never listed
   if (o.filter === "favorites") conds.push(eq(tracks.favorite, true));
   if (o.filter === "played") conds.push(isNotNull(tracks.lastPlayedAt));
   if (o.album) conds.push(eq(tracks.album, o.album));

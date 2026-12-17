@@ -48,6 +48,9 @@ export const tracks = pgTable(
     lastPlayedAt: timestamp("last_played_at", { withTimezone: true }),
     // processing | ready | partial | failed | missing
     status: text("status").notNull().default("processing"),
+    // Soft-delete (Trash): when set the track is hidden from the library but its
+    // Telegram messages stay untouched until an explicit, passcode-gated /purge.
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

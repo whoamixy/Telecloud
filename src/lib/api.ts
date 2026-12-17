@@ -1,7 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { jobs, tracks, trackVersions } from "@/db/schema";
-import { planConversion, QUALITY_INFO, QUALITY_ORDER, IOS_PLAYABLE, type Quality, type SourceInfo } from "@/audio_engine/quality";
+import { cfg } from "./env";
+import { planConversion, QUALITY_INFO, QUALITY_ORDER, type Quality, type SourceInfo } from "@/audio_engine/quality";
+import { streamCandidates } from "./stream-candidates";
 import { sourceLabel } from "./format";
 
 export type TrackRow = typeof tracks.$inferSelect;
@@ -99,17 +101,7 @@ export async function qualityMatrix(t: TrackRow) {
 /** Pick the version to stream for a requested quality, falling back honestly. */
 export async function resolveVersion(t: TrackRow, requested: Quality | null) {
   const versions = await db.select().from(trackVersions).where(eq(trackVersions.trackId, t.id));
-  const usable = versions.filter((v) => v.status !== "missing" && v.status !== "failed");
-  const original = usable.find((v) => v.quality === "original");
-  const playable = (v: VersionRow) => IOS_PLAYABLE.includes((v.codec as SourceInfo["codec"]) ?? "other") || v.ext === "m4a" || v.ext === "mp3" || v.ext === "flac" || v.ext === "wav";
-  if (requested) {
-    const exact = usable.find((v) => v.quality === requested);
-    if (exact) return exact;
-    if (original && playable(original)) return original;
-  }
-  if (original && playable(original)) return original;
-  // Original is not playable in Safari (e.g. OGG): prefer any generated version.
-  return usable.find((v) => v.quality === "high") ?? usable.find((v) => v.quality === "low") ?? usable[0] ?? original ?? null;
+  return streamCandidates(versions, requested, cfg().isLocalApi)[0] ?? null;
 }
 
 export const json = (data: unknown, init?: ResponseInit) =>

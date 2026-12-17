@@ -118,7 +118,7 @@ function wav(seconds = 1, rate = 44100) {
 let server;
 async function startApp() {
   server = spawn("npx", ["next", "start", "-p", String(APP)], {
-    env: { ...process.env, TELEGRAM_BOT_TOKEN: TOKEN, OWNER_TELEGRAM_ID: String(OWNER), STORAGE_CHAT_ID: String(STORAGE), TELEGRAM_WEBHOOK_SECRET: WH, SESSION_SECRET: "e2e-session-secret-0123456789", TELEGRAM_API_BASE: `http://127.0.0.1:${MOCK}`, PUBLIC_BASE_URL: `http://127.0.0.1:${APP}`, FFMPEG_PATH: path.resolve("tests/e2e/fake-ffmpeg.sh"), TMP_PROCESSING_DIR: "/tmp/pmc-e2e", ALLOW_DEV_AUTH: "false" },
+    env: { ...process.env, TELEGRAM_BOT_TOKEN: TOKEN, OWNER_TELEGRAM_ID: String(OWNER), STORAGE_CHAT_ID: String(STORAGE), TELEGRAM_WEBHOOK_SECRET: WH, SESSION_SECRET: "e2e-session-secret-0123456789", ADMIN_PASSCODE: "2468", TELEGRAM_API_BASE: `http://127.0.0.1:${MOCK}`, PUBLIC_BASE_URL: `http://127.0.0.1:${APP}`, FFMPEG_PATH: path.resolve("tests/e2e/fake-ffmpeg.sh"), TMP_PROCESSING_DIR: "/tmp/pmc-e2e", ALLOW_DEV_AUTH: "false" },
     stdio: ["ignore", "pipe", "pipe"], detached: true,
   });
   server.stdout.on("data", () => {}); server.stderr.on("data", (d) => { const s = d.toString(); if (/error/i.test(s)) process.stderr.write(`[app] ${s}`); });
@@ -253,7 +253,19 @@ try {
   // --- recovery: wipe the index, rebuild from storage-channel captions
   wipe();
   assert.equal((await J("/api/library")).items.length, 0);
-  assert.equal((await send("/api/recovery/reindex", "POST", {})).status, 202);
+  // passcode gate: reindex is blocked without x-admin-passcode, allowed with it
+  const deniedReindex = await get("/api/recovery/reindex", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(deniedReindex.status, 403);
+  const allowedReindex = await get("/api/recovery/reindex", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-passcode": "2468" },
+    body: "{}",
+  });
+  assert.equal(allowedReindex.status, 202);
   await waitFor(async () => (await J("/api/library")).items.length === 1, "reindex", 60000);
   const rec = await J(`/api/track/${trackId}`);
   assert.equal(rec.track.title, "Test Song");
@@ -275,29 +287,92 @@ try {
   assert.equal((await get(`/api/stream/${trackId}`, { headers: { range: "bytes=0-3" } })).status, 206);
   ok("deleting the original chat leaves the storage copy streamable");
 
-  // --- protected deletion
-  const m0 = outbox.length;
+  // --- protected deletion: passcode gate — wrong passcode is blocked
+  let b = outbox.length;
   await say(OWNER, "/delete_track");
-  await waitFor(() => sentTo("exact Track ID", m0), "delete prompt");
+  await waitFor(() => sentTo("exact Track ID", b), "delete prompt");
+  b = outbox.length;
   await say(OWNER, trackId);
-  const review = await waitFor(() => sentTo("Review before deleting", m0), "review");
+  await waitFor(() => sentTo("Passcode required for deletion", b), "passcode prompt");
+  b = outbox.length;
+  await say(OWNER, "0000-wrong");
+  await waitFor(() => sentTo("Passcode rejected", b), "wrong passcode rejected");
+  assert.equal(sql(`select count(*) from audit_logs where action = 'access.denied'`), "1");
+  assert.equal((await J("/api/library")).items.length, 1); // nothing changed
+
+  // --- valid passcode → review → stranger blocked → typed phrase → SOFT delete (Trash)
+  b = outbox.length;
+  await say(OWNER, "/delete_track");
+  await waitFor(() => sentTo("exact Track ID", b), "delete prompt 2");
+  b = outbox.length;
+  await say(OWNER, trackId);
+  await waitFor(() => sentTo("Passcode required for deletion", b), "passcode prompt 2");
+  b = outbox.length;
+  await say(OWNER, "2468");
+  const review = await waitFor(() => sentTo("Review before deleting", b), "review");
   assert.match(review.text, /Protected ORIGINAL/);
   // stranger cannot confirm
   await hook({ callback_query: { id: "x", from: { id: STRANGER }, message: review, data: `del:c1:${trackId}` } });
   await say(STRANGER, `DELETE ${trackId}`);
   await sleep(500);
   assert.equal((await J("/api/library")).items.length, 1);
+  b = outbox.length;
   await hook({ callback_query: { id: "y", from: { id: OWNER }, message: review, data: `del:c1:${trackId}` } });
-  await waitFor(() => sentTo("Second confirmation", m0), "second confirmation");
+  await waitFor(() => sentTo("Second confirmation", b), "second confirmation");
+  b = outbox.length;
   await say(OWNER, "DELETE wrong");
-  await waitFor(() => sentTo("did not match", m0), "wrong phrase");
+  await waitFor(() => sentTo("did not match", b), "wrong phrase");
   assert.equal((await J("/api/library")).items.length, 1);
+  b = outbox.length;
   await say(OWNER, `DELETE ${trackId}`);
-  await waitFor(() => sentTo("Deletion report", m0), "deletion report");
+  await waitFor(() => sentTo("Moved to Trash", b), "soft-delete report");
+  assert.equal((await J("/api/library")).items.length, 0);
+  // soft delete: the Telegram files stay in storage (recoverable)
+  assert.ok([...chat(STORAGE).values()].filter((m) => (m.caption || "").includes(`TRACK ID: ${trackId}`)).length > 0);
+  assert.match(sql(`select count(*) from audit_logs where action like 'track.delete.%'`), /^[2-9]/);
+
+  // --- restore brings the track back from the Trash
+  b = outbox.length;
+  await say(OWNER, `/restore ${trackId}`);
+  await waitFor(() => sentTo("Restored", b), "restore report");
+  assert.equal((await J("/api/library")).items.length, 1);
+  assert.equal(sql(`select count(*) from audit_logs where action = 'track.restore'`), "1");
+
+  // --- soft-delete again, then permanent purge (passcode + typed confirmation)
+  b = outbox.length;
+  await say(OWNER, "/delete_track");
+  await waitFor(() => sentTo("exact Track ID", b), "delete prompt 3");
+  b = outbox.length;
+  await say(OWNER, trackId);
+  await waitFor(() => sentTo("Passcode required for deletion", b), "passcode prompt 3");
+  b = outbox.length;
+  await say(OWNER, "2468");
+  const review2 = await waitFor(() => sentTo("Review before deleting", b), "review 2");
+  b = outbox.length;
+  await hook({ callback_query: { id: "z", from: { id: OWNER }, message: review2, data: `del:c1:${trackId}` } });
+  await waitFor(() => sentTo("Second confirmation", b), "second confirmation 2");
+  b = outbox.length;
+  await say(OWNER, `DELETE ${trackId}`);
+  await waitFor(() => sentTo("Moved to Trash", b), "soft-delete report 2");
+  assert.equal((await J("/api/library")).items.length, 0);
+
+  b = outbox.length;
+  await say(OWNER, "/purge");
+  await waitFor(() => sentTo("Permanent purge", b), "purge prompt");
+  b = outbox.length;
+  await say(OWNER, trackId);
+  await waitFor(() => sentTo("Passcode required for purge", b), "purge passcode prompt");
+  b = outbox.length;
+  await say(OWNER, "2468");
+  await waitFor(() => sentTo(`PURGE ${trackId}`, b), "purge phrase prompt");
+  b = outbox.length;
+  await say(OWNER, `PURGE ${trackId}`);
+  await waitFor(() => sentTo("Purge report", b), "purge report");
   assert.equal((await J("/api/library")).items.length, 0);
   assert.equal([...chat(STORAGE).values()].filter((m) => (m.caption || "").includes(`TRACK ID: ${trackId}`)).length, 0);
   assert.match(sql(`select count(*) from audit_logs where action like 'track.delete.%'`), /^[2-9]/);
-  ok("protected deletion: owner-only, double confirmation, exact messages removed, audit logged");
+  assert.equal(sql(`select count(*) from audit_logs where action = 'access.denied'`), "1");
+  ok("protected deletion: passcode gate, soft-delete + restore, purge with typed confirmation, audit logged");
 
   // --- no delete endpoints in the API
   for (const [m, u] of [["DELETE", `/api/track/${trackId}`], ["DELETE", "/api/library"], ["DELETE", `/api/stream/${trackId}`]]) {
