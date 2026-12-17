@@ -1,0 +1,101 @@
+"use client";
+import { useState } from "react";
+import { Artwork, Empty, Pill, Spinner } from "@/components/ui";
+import { TrackList } from "@/components/TrackRow";
+import { useApp } from "@/components/app-context";
+import { useInfinite } from "@/hooks/useInfinite";
+import type { Album, Artist, Track } from "@/services/api";
+
+type Mode = "songs" | "albums" | "artists" | "recent" | "played" | "favorites";
+const MODES: { id: Mode; label: string }[] = [
+  { id: "songs", label: "Songs" },
+  { id: "albums", label: "Albums" },
+  { id: "artists", label: "Artists" },
+  { id: "recent", label: "Recently added" },
+  { id: "played", label: "Recently played" },
+  { id: "favorites", label: "Favorites" },
+];
+
+function Songs({ mode }: { mode: "songs" | "recent" | "played" | "favorites" }) {
+  const { revision } = useApp();
+  const q = {
+    songs: "/api/library?sort=title",
+    recent: "/api/library/recent?kind=added",
+    played: "/api/library/recent?kind=played",
+    favorites: "/api/library?filter=favorites&sort=title",
+  }[mode];
+  const { items, hasMore, loading, sentinel, error, total } = useInfinite<Track>((o) => `${q}${q.includes("?") ? "&" : "?"}offset=${o}&limit=40`, [mode, revision]);
+  if (!items.length && !loading) {
+    return (
+      <Empty title={mode === "favorites" ? "No favorites yet" : mode === "played" ? "Nothing played yet" : "No songs yet"}>
+        {error ?? (mode === "favorites" ? "Tap the heart in the player to keep a track here." : "Forward music to your bot to fill your library.")}
+      </Empty>
+    );
+  }
+  return (
+    <>
+      {total != null && <div className="px-5 pb-2 text-[12.5px] text-[var(--mute)]">{total.toLocaleString()} {total === 1 ? "track" : "tracks"}</div>}
+      <TrackList tracks={items} />
+      {hasMore && <div ref={sentinel}>{loading && <Spinner />}</div>}
+    </>
+  );
+}
+
+function Albums() {
+  const { open } = useApp();
+  const { items, hasMore, loading, sentinel } = useInfinite<Album>((o) => `/api/library/albums?offset=${o}&limit=30`, []);
+  if (!items.length && !loading) return <Empty title="No albums yet">Albums appear as music is added.</Empty>;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-5">
+        {items.map((a) => (
+          <button key={`${a.album}|${a.artist}`} onClick={() => open({ kind: "album", album: a.album, artist: a.artist })} className="text-left active:opacity-70">
+            <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full" rounded="rounded-xl" />
+            <div className="mt-2 truncate font-serif text-[16px] text-[var(--ink)]">{a.album}</div>
+            <div className="truncate text-[12.5px] text-[var(--mute)]">{a.artist} · {a.tracks} {a.tracks === 1 ? "track" : "tracks"}</div>
+          </button>
+        ))}
+      </div>
+      {hasMore && <div ref={sentinel}>{loading && <Spinner />}</div>}
+    </>
+  );
+}
+
+function Artists() {
+  const { open } = useApp();
+  const { items, hasMore, loading, sentinel } = useInfinite<Artist>((o) => `/api/library/artists?offset=${o}&limit=40`, []);
+  if (!items.length && !loading) return <Empty title="No artists yet" />;
+  return (
+    <>
+      {items.map((a) => (
+        <button key={a.artist} onClick={() => open({ kind: "artist", artist: a.artist })} className="flex w-full items-center gap-4 px-5 py-2 text-left active:opacity-70">
+          <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} size={52} rounded="rounded-full" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[16px] text-[var(--ink)]">{a.artist}</span>
+            <span className="text-[12.5px] text-[var(--mute)]">{a.albums} {a.albums === 1 ? "album" : "albums"} · {a.tracks} {a.tracks === 1 ? "track" : "tracks"}</span>
+          </span>
+        </button>
+      ))}
+      {hasMore && <div ref={sentinel}>{loading && <Spinner />}</div>}
+    </>
+  );
+}
+
+export default function Library() {
+  const [mode, setMode] = useState<Mode>("songs");
+  return (
+    <div className="pb-6">
+      <header className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
+        <h1 className="font-serif text-[34px] leading-none tracking-tight text-[var(--ink)]">Library</h1>
+      </header>
+      <div className="no-scrollbar sticky top-0 z-20 mt-4 flex gap-2 overflow-x-auto bg-[var(--bg)]/90 px-5 py-2.5 backdrop-blur-md">
+        {MODES.map((m) => (
+          <Pill key={m.id} active={mode === m.id} onClick={() => setMode(m.id)}>
+            {m.label}
+          </Pill>
+        ))}
+      </div>
+      <div className="pt-2">{mode === "albums" ? <Albums /> : mode === "artists" ? <Artists /> : <Songs mode={mode} />}</div>
+    </div>
+  );
+}
