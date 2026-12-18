@@ -2,23 +2,14 @@
 import { useEffect, useState } from "react";
 import { Artwork, I, SectionTitle, SeeAll, SkeletonShelf, SkeletonList } from "@/components/ui";
 import { useApp } from "@/components/app-context";
-import { api, type Album, type Artist, type Page, type Track } from "@/services/api";
+import { api, type Album, type Artist, type Page } from "@/services/api";
+import { normalizeHomeData, type HomeData } from "@/lib/home-data";
 
 /**
  * Browse — the discovery hub (Apple Music "Browse" tab).
  * Purely presentational: reads the SAME endpoints Home/Library already use
  * (/api/home + /api/library/albums + /api/library/artists). No backend changes.
  */
-type HomeData = {
-  library: { totalTracks: number };
-  continueTrack: Track | null;
-  continuePosition: number;
-  recentlyAdded: Track[];
-  featuredAlbums: { album: string; artist: string; coverTrackId: string | null }[];
-  quickPlay: Track[];
-  recentlyPlayed: Track[];
-};
-
 export default function Browse() {
   const { open, browseLibrary, setTab } = useApp();
   const [home, setHome] = useState<HomeData | null>(null);
@@ -29,15 +20,15 @@ export default function Browse() {
   useEffect(() => {
     let alive = true;
     Promise.all([
-      api<HomeData>("/api/home"),
+      api<unknown>("/api/home"),
       api<Page<Album>>("/api/library/albums?limit=12"),
       api<Page<Artist>>("/api/library/artists?limit=10"),
     ])
       .then(([h, al, ar]) => {
         if (!alive) return;
-        setHome(h);
-        setAlbums(al.items);
-        setArtists(ar.items);
+        setHome(normalizeHomeData(h));
+        setAlbums(al?.items ?? []);
+        setArtists(ar?.items ?? []);
       })
       .catch((e) => alive && setError((e as Error).message));
     return () => {
@@ -71,7 +62,7 @@ export default function Browse() {
         <SkeletonShelf count={3} />
       ) : (
         <div className="no-scrollbar flex gap-4 overflow-x-auto px-5 pb-1">
-          {home!.recentlyAdded.slice(0, 12).map((t) => (
+          {(home?.recentlyAdded ?? []).slice(0, 12).map((t) => (
             <button key={t.id} onClick={() => open({ kind: "album", album: t.album || t.title, artist: t.artist || "" })} className="w-[138px] shrink-0 text-left">
               <Artwork trackId={t.id} hasArt={t.hasArtwork} className="aspect-square w-full" rounded="rounded-[14px]" />
               <div className="mt-2 truncate text-[14px] font-semibold text-[var(--ink)]">{t.album || t.title}</div>
@@ -87,7 +78,7 @@ export default function Browse() {
         <SkeletonShelf count={3} />
       ) : (
         <div className="no-scrollbar flex gap-4 overflow-x-auto px-5 pb-1">
-          {home!.featuredAlbums.slice(0, 12).map((a) => (
+          {(home?.featuredAlbums ?? []).slice(0, 12).map((a) => (
             <button key={`${a.album}#${a.artist}`} onClick={() => open({ kind: "album", album: a.album, artist: a.artist })} className="w-[138px] shrink-0 text-left">
               <Artwork trackId={a.coverTrackId} hasArt className="aspect-square w-full" rounded="rounded-[14px]" />
               <div className="mt-2 truncate text-[14px] font-semibold text-[var(--ink)]">{a.album}</div>
