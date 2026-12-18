@@ -6,6 +6,19 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // Diagnostic: print the exact URL the webhook + Mini App button use, and warn
+  // loudly about placeholder/localhost/internal values. The URL is public info —
+  // no secrets are logged.
+  try {
+    const { cfg, publicUrlProblems, railwayDomainMismatch } = await import("@/lib/env");
+    const url = cfg().publicUrl;
+    console.log(`[boot] Mini App URL: ${url || "(not set)"}`);
+    for (const p of publicUrlProblems(url)) console.warn(`[boot] PUBLIC_BASE_URL ${p}`);
+    const mm = railwayDomainMismatch(url, process.env.RAILWAY_PUBLIC_DOMAIN ?? "");
+    if (mm) console.warn(`[boot] PUBLIC_BASE_URL ${mm}`);
+  } catch {
+    /* diagnostics must never break boot */
+  }
   const botVarsSet =
     (process.env.TELEGRAM_BOT_TOKEN ?? "").trim() !== "" && (process.env.STORAGE_CHAT_ID ?? "").trim() !== "";
   if (!botVarsSet) {

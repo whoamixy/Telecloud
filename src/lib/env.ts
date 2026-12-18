@@ -61,6 +61,58 @@ export function telegramConfigured() {
   return Boolean(c.botToken && c.ownerId && c.storageChatId);
 }
 
+/**
+ * Diagnostics for the public URL the webhook + Mini App button use.
+ * Pure (unit-tested): returns human-readable problems, empty = looks fine.
+ * Never include secrets — this only inspects the URL itself.
+ */
+export function publicUrlProblems(raw: string): string[] {
+  if (!raw) {
+    return ["is empty — set PUBLIC_BASE_URL (https://…) or expose a Railway public domain; the Mini App button and webhook will not work"];
+  }
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return ["is not a valid URL"];
+  }
+  const out: string[] = [];
+  if (u.protocol !== "https:") out.push(`uses ${u.protocol}// — Telegram Mini Apps require https://`);
+  const h = u.hostname.toLowerCase();
+  if (h === "localhost" || h === "127.0.0.1" || h === "0.0.0.0" || h.endsWith(".local")) {
+    out.push(`points at ${u.hostname} — unreachable from Telegram and phones; use the public https:// domain`);
+  }
+  if (h === "example.com" || h.endsWith(".example.com") || h.endsWith(".example.org") || h.endsWith(".example.net")) {
+    out.push("is still the .example placeholder from .env.example — replace it with your real domain");
+  }
+  if (h.endsWith(".internal")) {
+    out.push(`points at the Railway internal host ${u.hostname} — not reachable from the internet`);
+  }
+  if (u.port && u.port !== "443") {
+    out.push(`includes port :${u.port} — the public domain serves TLS on 443; remove the port`);
+  }
+  return out;
+}
+
+/**
+ * Warn when PUBLIC_BASE_URL's host differs from Railway's own public domain —
+ * the classic way a Mini App button ends up pointing at a hostname that is not
+ * routed to this service (Telegram then fails with "This page couldn't load").
+ * Pure (unit-tested). Returns null when consistent or not applicable.
+ */
+export function railwayDomainMismatch(publicUrl: string, railwayDomainRaw: string): string | null {
+  const rd = railwayDomainRaw.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (!publicUrl || !rd) return null;
+  let host = "";
+  try {
+    host = new URL(publicUrl).hostname;
+  } catch {
+    return null;
+  }
+  if (host.toLowerCase() === rd.toLowerCase()) return null;
+  return `host ${host} differs from Railway's public domain ${rd} — confirm ${host} is a routed public domain of this service`;
+}
+
 export function configStatus() {
   const c = cfg();
   return {
