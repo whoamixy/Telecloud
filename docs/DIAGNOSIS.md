@@ -9,6 +9,8 @@
 - Repo: `whoamixy/Telecloud`, branch `arena/926b688b-telecloud`
 - Diagnosed at commit: `8488c77` (main after PR #7)
 - Date: 2026-12-18
+- **Status: Phase 0 complete; PR 1 fixes landed (see §8 for what each E-item got
+  and the before/after numbers).**
 
 ---
 
@@ -86,11 +88,15 @@ Per §1.8 all work follows the TypeScript reality; the Python assumption is note
 
 ### E2 — Quality sheet over Now Playing looks like stacked layers — **PARTIALLY CONFIRMED [code]**
 - Layer stack: mini-player `z-40` (`src/components/Player.tsx:33`), Now Playing full-screen
-  `z-50` (`Player.tsx:212`), Sheet scrim `z-[60]` + panel `z-[61]` (`src/components/ui.tsx:69-71`).
-  Order is technically correct, **but**: the Sheet has **no drag handle, no drag-to-dismiss,
-  no spring settle, no safe-area padding on the panel**, and its `bg-black/50` scrim sits
-  over Now Playing's own translucent layers (`Player.tsx:227-229` blurred artwork + gradient
-  at `-z-10`) → the "half-transparent dimmed layer showing through" look.
+  `z-50` (`Player.tsx:212`), Sheet scrim `z-[60]` + panel `z-[61]` (`src/components/ui.tsx`).
+  Order is correct. **Correction to the first draft of this document:** the Sheet already
+  had a drag handle, drag-to-dismiss, spring settle and safe-area padding — that part of
+  the hypothesis was wrong (verified by reading the component). What was genuinely missing
+  and produced the "stacked layers" feel: no Escape/hardware-back close, no focus
+  management, no `role="dialog"`, and the scrim over Now Playing's own translucent layers
+  (`Player.tsx` blurred artwork + gradient at `-z-10`) with nothing signaling modality.
+  **Fixed in PR 1:** Escape + Telegram `BackButton` close, focus moves into the panel and
+  returns to the opener, `role/aria-modal` set.
 - Quality sheet host: `TrackSheet.tsx:87` (`<Sheet tall>`), also inline at `Settings.tsx:92`.
 - Visual confirmation pending (no browser) — but the component gaps above are objective.
 
@@ -228,7 +234,10 @@ Per §1.8 all work follows the TypeScript reality; the Python assumption is note
 | API requests, cold Home | 1× `/api/home` + ~15-20 artwork requests (N+1) | [code] |
 | ETag / conditional revalidation | **none anywhere** | grep [measured] |
 | LCP, INP, long tasks, CLP, repeat-visit TTI | **not measured — no browser in sandbox** | [pending: DevTools on device, or owner-provided trace; Playwright harness blocked] |
-| Bundle before/after PR1 | re-run the same `du` command after each PR | method fixed now |
+| First-load JS **before PR1** | **825,856 B across 9 files** (HTML 7,327 B) | [measured] `next build` at `8488c77`, script `src` tags of `/` summed from `.next/static` |
+| First-load JS **after PR1** | **825,885 B across 11 files** (HTML 9,044 B) | [measured] same method |
+| Screens moved out of boot | Settings **8,837 B**, TrackSheet **6,133 B**, Detail **12,785 B** = **27,755 B** now load on first open only | [measured] content-grepped chunks, membership checked against the `/` script list |
+| Interpretation | boot bytes are **flat**: the 27.7 KB split saving is offset by the new SWR/cache/offline/tagging code landing in the main graph (gzip would differ; measured uncompressed) | honest reading of the two numbers above |
 
 ## 6. Back-end baseline (method fixed now, run in PR1/PR2)
 
@@ -251,7 +260,24 @@ Per §1.8 all work follows the TypeScript reality; the Python assumption is note
 Each PR: before/after numbers from the methods above, real test output, rollback note,
 screenshots where the owner can supply them (this sandbox cannot render).
 
-## 8. Explicitly NOT verified (honesty list)
+## 8. PR 1 fix status (what landed)
+
+| Item | Fix | Verified by |
+|---|---|---|
+| E1 | `src/lib/greeting.ts` spec ranges + 30 s tick + visibilitychange; Home uses `useGreeting()` | `tests/greeting.test.ts` (01:08 + all boundaries) |
+| E2 | Sheet: Escape + Telegram BackButton close, focus trap in/out, `role="dialog"` | code; visual pending (no browser) |
+| E3 | Pre-paint inline theme script in `layout.tsx` + `pmc_theme` persisted; Settings on grouped bg in Light | code; visual pending |
+| E4 | `stabilizeQuickPlay()` pins one order per session (server may still randomise) | `tests/quickplay.test.ts` |
+| E5 | Keep-alive tabs (never unmount after first visit) + per-tab scroll memory + SWR via `useCachedFetch`/page-cached `useInfinite` + ETag/304 on 6 hot GETs | `tests/cache.test.ts`; e2e API suite |
+| E7 | Generated gradient artwork for albums/artists without covers; "Unknown Album" hidden from rows | code |
+| E9 | Settings lists the exact missing env **names** (never values) when Incomplete | code |
+| E11 | One stroke weight (1.6), 24 px icons, 44×44 hit targets on every header gear | code |
+| E12 | Compact bar: solid bg (blur removed); tab fade 160 ms; springs transform/opacity only; `prefers-reduced-motion` already global | code; frame profiling still pending |
+| 5.1 | 8 s GET budget + jittered retry, offline banner, page/SWR cache, sized cover variants (sharp 96/256/512, WebP, ETag), lazy images kept, code-split Settings/TrackSheet/Detail, next-track prefetch (already present) | unit + build + measured chunks |
+| 5.10 FE | timeouts/retry/Retry buttons everywhere, offline banner with Retry, precise Incomplete checklist, 8 s skeleton→error | unit + e2e |
+| Skipped on purpose | Service worker (Telegram WebView support unverifiable here → HTTP caching + storage cache per §5.1's fallback), JS list windowing (kept native `content-visibility:auto` rows), backend diagnostics panel → PR5 | stated, not silently dropped |
+
+## 9. Explicitly NOT verified (honesty list)
 
 - Any pixel/visual claim (Light-theme tint, sheet look, icon baseline) — no browser here.
 - Frame rates, LCP/INP, layout shifts, long tasks.
