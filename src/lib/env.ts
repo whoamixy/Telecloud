@@ -61,6 +61,39 @@ export function telegramConfigured() {
   return Boolean(c.botToken && c.ownerId && c.storageChatId);
 }
 
+/**
+ * Diagnostics for the public URL the webhook + Mini App button use.
+ * Pure (unit-tested): returns human-readable problems, empty = looks fine.
+ * Never include secrets — this only inspects the URL itself.
+ */
+export function publicUrlProblems(raw: string): string[] {
+  if (!raw) {
+    return ["is empty — set PUBLIC_BASE_URL (https://…) or expose a Railway public domain; the Mini App button and webhook will not work"];
+  }
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return ["is not a valid URL"];
+  }
+  const out: string[] = [];
+  if (u.protocol !== "https:") out.push(`uses ${u.protocol}// — Telegram Mini Apps require https://`);
+  const h = u.hostname.toLowerCase();
+  if (h === "localhost" || h === "127.0.0.1" || h === "0.0.0.0" || h.endsWith(".local")) {
+    out.push(`points at ${u.hostname} — unreachable from Telegram and phones; use the public https:// domain`);
+  }
+  if (h === "example.com" || h.endsWith(".example.com") || h.endsWith(".example.org") || h.endsWith(".example.net")) {
+    out.push("is still the .example placeholder from .env.example — replace it with your real domain");
+  }
+  if (h.endsWith(".internal")) {
+    out.push(`points at the Railway internal host ${u.hostname} — not reachable from the internet`);
+  }
+  if (u.port && u.port !== "443") {
+    out.push(`includes port :${u.port} — the public domain serves TLS on 443; remove the port`);
+  }
+  return out;
+}
+
 export function configStatus() {
   const c = cfg();
   return {

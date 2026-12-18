@@ -89,42 +89,116 @@ export default function App() {
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
 
   useEffect(() => {
-    const wa = window.Telegram?.WebApp;
-    try {
-      wa?.ready();
-      wa?.expand();
-      wa?.disableVerticalSwipes?.();
-    } catch {
-      /* older clients */
-    }
     setUnauthorizedHandler(() => setAuth((a) => (a === "ok" ? "locked" : a)));
-    (async () => {
+    let cancelled = false;
+    let run = 0; // supersedes stale attempts (script arriving late, retries)
+    let settled = false; // a terminal auth state has been reached
+    // Diagnostics only — never log initData, tokens or cookies.
+    const log = (m: string) => console.info(`[auth] ${m}`);
+
+    const boot = () => {
       try {
-        if (wa?.initData) {
-          const r = await fetch("/api/auth/telegram", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ initData: wa.initData }) });
-          if (r.ok) setToken(((await r.json()) as { token: string }).token);
-          else {
+        const wa = window.Telegram?.WebApp;
+        wa?.ready();
+        wa?.expand();
+        wa?.disableVerticalSwipes?.();
+      } catch {
+        /* older clients */
+      }
+    };
+    boot();
+
+    // telegram-web-app.js is injected by the Next runtime AFTER hydration, so on
+    // a slow or blocked telegram.org `window.Telegram` (and therefore initData)
+    // can be missing for a moment. Wait for the script — bounded — instead of
+    // locking the owner out of their own library on first open inside Telegram.
+    // Returns null when superseded, "" when there is genuinely no initData.
+    const readInitData = async (id: number, timeoutMs: number): Promise<string | null> => {
+      const t0 = Date.now();
+      for (;;) {
+        if (cancelled || id !== run) return null;
+        const d = window.Telegram?.WebApp?.initData;
+        if (d) return d;
+        if (window.Telegram?.WebApp) return ""; // script ran: opened outside Telegram
+        if (Date.now() - t0 >= timeoutMs) return ""; // script never arrived
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    };
+
+    const attempt = async (waitMs: number) => {
+      const id = ++run;
+      try {
+        const initData = await readInitData(id, waitMs);
+        if (initData === null || cancelled || id !== run || settled) return;
+        if (initData) {
+          log("initData present → server validation");
+          const r = await fetch("/api/auth/telegram", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ initData }) });
+          if (r.ok) {
+            setToken(((await r.json()) as { token: string }).token);
+            log("initData accepted");
+          } else {
             const j = (await r.json().catch(() => ({}))) as { error?: string };
+            log(`initData rejected: ${j.error ?? `HTTP ${r.status}`}`);
+            settled = true;
             return setAuth(j.error === "not_owner" ? "denied" : j.error === "server_not_configured" ? "unconfigured" : "locked");
           }
         } else {
+          log("initData unavailable → session fallback");
           const t = loadToken();
           const s = (await (await fetch("/api/auth/session", { headers: t ? { authorization: `Bearer ${t}` } : {} })).json()) as { authenticated: boolean; devAuthAvailable: boolean; configured: boolean };
+          log(`session authenticated=${s.authenticated} configured=${s.configured}`);
           if (!s.authenticated) {
             if (s.devAuthAvailable) {
               const r = await fetch("/api/auth/telegram", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dev: true }) });
-              if (!r.ok) return setAuth("locked");
+              if (!r.ok) {
+                settled = true;
+                log("dev auth failed");
+                return setAuth("locked");
+              }
               setToken(((await r.json()) as { token: string }).token);
-            } else return setAuth(s.configured ? "locked" : "unconfigured");
+            } else {
+              settled = true;
+              log(`→ ${s.configured ? "locked" : "unconfigured"}`);
+              return setAuth(s.configured ? "locked" : "unconfigured");
+            }
           }
         }
+        if (cancelled || id !== run || settled) return;
         const s = await api<{ prefs: Prefs }>("/api/settings");
+        if (cancelled || id !== run || settled) return;
         setPrefsState({ ...DEFAULT_PREFS, ...s.prefs });
+        settled = true;
         setAuth("ok");
-      } catch {
-        setAuth("locked");
+        log("ready");
+      } catch (e) {
+        // Transient network failure: show locked but leave `settled` false so the
+        // delayed retry below can recover instead of failing silently forever.
+        if (!cancelled && id === run && !settled) {
+          log(`attempt failed: ${(e as Error).message}`);
+          setAuth("locked");
+        }
       }
-    })();
+    };
+
+    void attempt(3000);
+    // One delayed re-check: covers a telegram script that arrives after the
+    // first bounded wait, or a single transient network error.
+    const retry = setTimeout(() => {
+      if (!cancelled && !settled) void attempt(0);
+    }, 4500);
+    // Bonus trigger if the client fires this event when the script is ready.
+    const onReady = () => {
+      if (!cancelled && !settled) {
+        boot();
+        void attempt(1500);
+      }
+    };
+    window.addEventListener("telegramWebAppReady", onReady);
+    return () => {
+      cancelled = true;
+      clearTimeout(retry);
+      window.removeEventListener("telegramWebAppReady", onReady);
+    };
   }, []);
 
   // Theme: follow Telegram / prefers-color-scheme when set to "auto".
