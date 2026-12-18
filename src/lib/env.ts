@@ -94,6 +94,25 @@ export function publicUrlProblems(raw: string): string[] {
   return out;
 }
 
+/**
+ * Warn when PUBLIC_BASE_URL's host differs from Railway's own public domain —
+ * the classic way a Mini App button ends up pointing at a hostname that is not
+ * routed to this service (Telegram then fails with "This page couldn't load").
+ * Pure (unit-tested). Returns null when consistent or not applicable.
+ */
+export function railwayDomainMismatch(publicUrl: string, railwayDomainRaw: string): string | null {
+  const rd = railwayDomainRaw.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (!publicUrl || !rd) return null;
+  let host = "";
+  try {
+    host = new URL(publicUrl).hostname;
+  } catch {
+    return null;
+  }
+  if (host.toLowerCase() === rd.toLowerCase()) return null;
+  return `host ${host} differs from Railway's public domain ${rd} — confirm ${host} is a routed public domain of this service`;
+}
+
 export function configStatus() {
   const c = cfg();
   return {

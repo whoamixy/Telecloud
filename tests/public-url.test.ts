@@ -1,7 +1,7 @@
 // publicUrlProblems — boot diagnostics for the Mini App / webhook base URL.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { publicUrlProblems } from "../src/lib/env";
+import { publicUrlProblems, railwayDomainMismatch } from "../src/lib/env";
 
 test("empty URL reports the Mini App button/webhook consequence", () => {
   const p = publicUrlProblems("");
@@ -45,4 +45,20 @@ test("a non-443 port is flagged (Railway public domains terminate TLS on 443)", 
 
 test("garbage input is reported as invalid", () => {
   assert.deepEqual(publicUrlProblems("not a url"), ["is not a valid URL"]);
+});
+
+test("railwayDomainMismatch: consistent or not-applicable cases are silent", () => {
+  assert.equal(railwayDomainMismatch("https://4d28c.up.railway.app", "4d28c.up.railway.app"), null);
+  assert.equal(railwayDomainMismatch("https://4d28c.up.railway.app", "https://4d28c.up.railway.app/"), null);
+  assert.equal(railwayDomainMismatch("https://x.example.dev", ""), null);
+  assert.equal(railwayDomainMismatch("", "4d28c.up.railway.app"), null);
+});
+
+test("railwayDomainMismatch: a different host is reported for boot warnings", () => {
+  const m = railwayDomainMismatch("https://telecloud-production-66e4d28c.up.railway.app", "4d28c.up.railway.app");
+  assert.ok(m);
+  assert.match(m, /telecloud-production-66e4d28c\.up\.railway\.app/);
+  assert.match(m, /4d28c\.up\.railway\.app/);
+  // case-insensitive host comparison
+  assert.equal(railwayDomainMismatch("https://4D28C.up.railway.app", "4d28c.up.railway.app"), null);
 });

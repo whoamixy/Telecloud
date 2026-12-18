@@ -10,10 +10,12 @@ export async function register() {
   // loudly about placeholder/localhost/internal values. The URL is public info —
   // no secrets are logged.
   try {
-    const { cfg, publicUrlProblems } = await import("@/lib/env");
+    const { cfg, publicUrlProblems, railwayDomainMismatch } = await import("@/lib/env");
     const url = cfg().publicUrl;
     console.log(`[boot] Mini App URL: ${url || "(not set)"}`);
     for (const p of publicUrlProblems(url)) console.warn(`[boot] PUBLIC_BASE_URL ${p}`);
+    const mm = railwayDomainMismatch(url, process.env.RAILWAY_PUBLIC_DOMAIN ?? "");
+    if (mm) console.warn(`[boot] PUBLIC_BASE_URL ${mm}`);
   } catch {
     /* diagnostics must never break boot */
   }
