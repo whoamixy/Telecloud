@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef, useState, type ReactNode, type SVGProps } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from "react";
 import { artworkUrl } from "@/services/api";
 import { haptic } from "@/lib/haptics";
 
@@ -57,6 +57,7 @@ export function Artwork({
   rounded = "rounded-[10px]",
   w,
   fallbackLabel,
+  vtName,
 }: {
   trackId?: string | null;
   hasArt?: boolean;
@@ -67,15 +68,22 @@ export function Artwork({
   w?: 96 | 256 | 512;
   /** When art is missing, draw a generated gradient + initial instead of a bare note. */
   fallbackLabel?: string;
+  /** View Transitions name for the shared-element morph (PR 1b §5.2). */
+  vtName?: string;
 }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [trackId]);
-  const style = size ? { width: size, height: size } : undefined;
+  const style: CSSProperties | undefined = {
+    ...(size ? { width: size, height: size } : {}),
+    ...(vtName ? { viewTransitionName: vtName } : {}),
+  };
+  const hasStyle = size || vtName;
+
   // Pick the smallest variant that still looks crisp for this render size.
   const px = w ?? (size ? (size <= 64 ? 96 : size <= 160 ? 256 : 512) : 256);
   const initial = fallbackLabel?.trim()?.[0]?.toUpperCase();
   return (
-    <div className={`relative shrink-0 overflow-hidden bg-[var(--fill)] ${rounded} ${className}`} style={style}>
+    <div data-art="" className={`relative shrink-0 overflow-hidden bg-[var(--fill)] ${rounded} ${className}`} style={hasStyle ? style : undefined}>
       {trackId && hasArt && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={artworkUrl(trackId, px)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-cover" />
@@ -84,7 +92,7 @@ export function Artwork({
           <span className="text-[34%] font-bold tracking-tight text-white/90">{initial}</span>
         </div>
       ) : (
-        <div className="absolute inset-0 grid place-items-center text-[var(--accent)]/60">
+        <div className="absolute inset-0 grid place-items-center text-[var(--accent-ink)]/60">
           <I.Note width="38%" height="38%" />
         </div>
       )}
@@ -137,7 +145,7 @@ export function Sheet({ open, onClose, children, title, tall }: { open: boolean;
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className={`fixed inset-x-0 bottom-0 z-[61] mx-auto flex max-w-xl flex-col rounded-t-[18px] bg-[var(--sheet)] shadow-[var(--shadow)] outline-none ${tall ? "h-[88dvh]" : "max-h-[88dvh]"}`}
+            className={`fixed inset-x-0 bottom-0 z-[61] mx-auto flex max-w-xl flex-col rounded-t-[var(--r-sheet)] bg-[var(--sheet)] shadow-[var(--shadow)] outline-none ${tall ? "h-[88dvh]" : "max-h-[88dvh]"}`}
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
@@ -150,8 +158,8 @@ export function Sheet({ open, onClose, children, title, tall }: { open: boolean;
             }}
           >
             <div className="mx-auto mt-2.5 h-1 w-9 shrink-0 rounded-full bg-[var(--fill-strong)]" />
-            {title && <div className="px-5 pb-1 pt-3 text-[20px] font-semibold tracking-tight text-[var(--ink)]">{title}</div>}
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-2" onPointerDownCapture={(e) => e.stopPropagation()}>
+            {title && <div className="px-4 pb-1 pt-3 text-[20px] font-semibold tracking-tight text-[var(--ink)]">{title}</div>}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(env(safe-area-inset-bottom)+20px)] pt-2" onPointerDownCapture={(e) => e.stopPropagation()}>
               {children}
             </div>
           </motion.div>
@@ -168,7 +176,7 @@ export function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (
         <span className="block text-[15px] text-[var(--ink)]">{label}</span>
         {hint && <span className="mt-0.5 block text-[12.5px] leading-snug text-[var(--mute)]">{hint}</span>}
       </span>
-      <span className={`relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors ${on ? "bg-[var(--accent)]" : "bg-[var(--fill-strong)]"}`}>
+      <span className={`relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors ${on ? "bg-[var(--accent-ink)]" : "bg-[var(--fill-strong)]"}`}>
         <span className={`absolute top-[2px] h-[27px] w-[27px] rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.25)] transition-all ${on ? "left-[22px]" : "left-[2px]"}`} />
       </span>
     </button>
@@ -183,7 +191,7 @@ export function Spinner() {
 
 export function SkeletonRow() {
   return (
-    <div className="flex items-center gap-3.5 px-5 py-[9px]">
+    <div className="flex items-center gap-3.5 px-4 py-[9px]">
       <div className="skeleton h-12 w-12 shrink-0 rounded-[10px]" />
       <div className="min-w-0 flex-1 space-y-2">
         <div className="skeleton h-3.5 w-2/3 rounded-full" />
@@ -196,7 +204,7 @@ export function SkeletonRow() {
 export function SkeletonCard({ w = 138 }: { w?: number }) {
   return (
     <div className="shrink-0" style={{ width: w }}>
-      <div className="skeleton aspect-square w-full rounded-[14px]" />
+      <div className="skeleton aspect-square w-full rounded-[var(--r-card)]" />
       <div className="skeleton mt-2.5 h-3.5 w-4/5 rounded-full" />
       <div className="skeleton mt-1.5 h-3 w-3/5 rounded-full" />
     </div>
@@ -205,7 +213,7 @@ export function SkeletonCard({ w = 138 }: { w?: number }) {
 
 export function SkeletonShelf({ count = 3 }: { count?: number }) {
   return (
-    <div className="no-scrollbar flex gap-4 overflow-x-auto px-5 pb-1">
+    <div className="no-scrollbar flex gap-4 overflow-x-auto px-4 pb-1">
       {Array.from({ length: count }, (_, i) => (
         <SkeletonCard key={i} />
       ))}
@@ -227,10 +235,24 @@ export function SkeletonList({ rows = 6 }: { rows?: number }) {
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="mx-auto max-w-xs py-16 text-center">
-      <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-full bg-[var(--fill)] text-[var(--accent)]">
-        <I.Note width={24} height={24} />
-      </div>
+    <div className="mx-auto max-w-xs py-14 text-center">
+      {/* Friendly two-tone illustration (PR 1b): soft disc + note + accent dots. */}
+      <svg width="132" height="132" viewBox="0 0 132 132" fill="none" aria-hidden="true" className="mx-auto mb-5">
+        <circle cx="66" cy="66" r="60" fill="var(--fill)" />
+        <path d="M66 20a46 46 0 1 1 0 92 46 46 0 0 1 0-92Z" fill="var(--fill-strong)" opacity="0.5" />
+        <path
+          d="M57 86V49c0-3.4 2.6-6.2 6-6.5l18-2c2.6-.3 5 1.7 5 4.3v30"
+          stroke="var(--accent-ink)"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path d="M57 62l26-3.6" stroke="var(--accent-ink)" strokeWidth="4.5" strokeLinecap="round" />
+        <ellipse cx="50" cy="87" rx="9.5" ry="7.5" fill="var(--accent-ink)" />
+        <ellipse cx="76" cy="83.4" rx="9.5" ry="7.5" fill="var(--accent-ink)" />
+        <circle cx="101" cy="36" r="5" fill="var(--accent)" />
+        <circle cx="33" cy="54" r="3.5" fill="var(--accent)" opacity="0.7" />
+      </svg>
       <div className="text-[19px] font-semibold tracking-tight text-[var(--ink)]">{title}</div>
       {children && <div className="mt-2 text-[13.5px] leading-relaxed text-[var(--mute)]">{children}</div>}
     </div>
@@ -239,8 +261,8 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mb-3 mt-8 flex items-baseline justify-between gap-3 px-5">
-      <h2 className="text-[21px] font-bold leading-none tracking-tight text-[var(--ink)]">{children}</h2>
+    <div className="mb-3 mt-8 flex items-baseline justify-between gap-3 px-4">
+      <h2 className="t-title tracking-tight text-[var(--ink)]">{children}</h2>
       {action}
     </div>
   );
@@ -249,20 +271,21 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
 /** "See All" affordance for section headers (Apple Music style). */
 export function SeeAll({ onClick }: { onClick: () => void }) {
   return (
-    <button onClick={onClick} className="shrink-0 text-[15px] font-medium text-[var(--accent)] active:opacity-60">
+    <button onClick={onClick} className="shrink-0 text-[15px] font-medium text-[var(--accent-ink)] active:opacity-60">
       See All
     </button>
   );
 }
 
-export function Pill({ active, children, onClick }: { active?: boolean; children: ReactNode; onClick?: () => void }) {
+export function Pill({ active, children, onClick, lang }: { active?: boolean; children: ReactNode; onClick?: () => void; lang?: string }) {
   return (
     <button
+      lang={lang}
       onClick={() => {
         haptic("selection");
         onClick?.();
       }}
-      className={`shrink-0 rounded-full px-4 py-[7px] text-[13.5px] font-medium transition-colors ${active ? "bg-[var(--accent)] text-white" : "text-[var(--mute)] ring-1 ring-[var(--sep)] active:bg-[var(--fill)]"}`}
+      className={`shrink-0 rounded-[var(--r-chip)] px-4 py-[7px] text-[13.5px] font-medium transition-colors ${active ? "bg-[var(--accent-ink)] text-white" : "text-[var(--mute)] ring-1 ring-[var(--sep)] active:bg-[var(--fill)]"}`}
     >
       {children}
     </button>

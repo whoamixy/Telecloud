@@ -8,8 +8,8 @@ import { useApp } from "./app-context";
 import { usePlayer } from "@/player/PlayerProvider";
 import { haptic } from "@/lib/haptics";
 import { SLEEP_PRESETS_MIN, sleepLabel, type SleepMode } from "@/player/sleepTimer";
-import { api, artworkUrl, fmtTime } from "@/services/api";
-import { dominantAccent } from "@/lib/dominant";
+import { api, fmtTime } from "@/services/api";
+import { useArtAccent } from "@/hooks/useArtAccent";
 
 function Range({ value, max, onChange, label }: { value: number; max: number; onChange: (v: number) => void; label: string }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
@@ -28,59 +28,12 @@ function Range({ value, max, onChange, label }: { value: number; max: number; on
   );
 }
 
-/* ---------------------- cover-driven accent (§5.3) ---------------------- */
-const artAccentCache = new Map<string, string>();
-
-/** Dominant colour of the current cover, computed once per track (cached). */
-function useArtAccent(trackId: string | null, hasArt: boolean): string | null {
-  const [accent, setAccent] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      await Promise.resolve(); // hop: state updates below are async-reachable
-      if (!alive) return;
-      if (!trackId || !hasArt) {
-        setAccent(null);
-        return;
-      }
-      const hit = artAccentCache.get(trackId);
-      if (hit) {
-        setAccent(hit);
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const size = 48;
-          const canvas = document.createElement("canvas");
-          canvas.width = size;
-          canvas.height = size;
-          const ctx = canvas.getContext("2d", { willReadFrequently: true });
-          if (!ctx) return;
-          ctx.drawImage(img, 0, 0, size, size);
-          const color = dominantAccent(ctx.getImageData(0, 0, size, size).data);
-          if (!color) return;
-          artAccentCache.set(trackId, color);
-          if (alive) setAccent(color);
-        } catch {
-          /* tainted canvas or decode failure — keep the default accent */
-        }
-      };
-      img.src = artworkUrl(trackId, 96);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [trackId, hasArt]);
-  return accent;
-}
-
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const { current, playing, toggle, next, position, duration, buffering } = usePlayer();
   if (!current) return null;
   return (
     <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="fixed inset-x-3 z-40 mx-auto max-w-xl" style={{ bottom: "calc(env(safe-area-inset-bottom) + 66px)" }}>
-      <div className="relative overflow-hidden rounded-[16px] bg-[var(--panel)]/95 ring-1 ring-[var(--sep)] backdrop-blur-xl shadow-[var(--shadow)]">
+      <div className="relative overflow-hidden rounded-[16px] bg-[var(--panel)] ring-1 ring-[var(--sep)] shadow-[var(--elev-2)]">
         <div className="flex items-center gap-3 p-2 pr-3">
           <button
             onClick={() => {
@@ -118,7 +71,7 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
           </button>
         </div>
         <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--fill-strong)]">
-          <div className="h-full bg-[var(--accent)]" style={{ width: `${duration ? Math.min(100, (position / duration) * 100) : 0}%` }} />
+          <div className="h-full bg-[var(--accent-ink)]" style={{ width: `${duration ? Math.min(100, (position / duration) * 100) : 0}%` }} />
         </div>
       </div>
     </motion.div>
@@ -148,15 +101,15 @@ function SleepTimerSheet({ open, onClose }: { open: boolean; onClose: () => void
   return (
     <Sheet open={open} onClose={onClose} title="Sleep Timer">
       {active && (
-        <div className="mb-5 rounded-[18px] bg-[var(--fill)] p-4 text-center">
-          <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--accent)]">{sleep!.mode.kind === "eot" ? "End of track" : "Timer running"}</div>
+        <div className="mb-5 rounded-[var(--r-card)] bg-[var(--fill)] p-4 text-center">
+          <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--accent-ink)]">{sleep!.mode.kind === "eot" ? "End of track" : "Timer running"}</div>
           <div className="mt-1 text-[34px] font-bold tabular-nums tracking-tight text-[var(--ink)]">{remaining}</div>
           <button
             onClick={() => {
               cancelSleepTimer();
               onClose();
             }}
-            className="mt-3 rounded-full bg-[var(--accent)] px-5 py-2 text-[13.5px] font-semibold text-white active:opacity-85"
+            className="mt-3 rounded-full bg-[var(--accent-ink)] px-4 py-2 text-[13.5px] font-semibold text-white active:opacity-85"
           >
             Cancel timer
           </button>
@@ -174,7 +127,7 @@ function SleepTimerSheet({ open, onClose }: { open: boolean; onClose: () => void
                 haptic("selection");
                 pick({ kind: "min", minutes: m });
               }}
-              className={`rounded-[14px] py-3.5 text-[15px] font-semibold transition-colors ${isOn ? "bg-[var(--accent)] text-white" : "bg-[var(--fill)] text-[var(--ink)] active:bg-[var(--fill-strong)]"}`}
+              className={`rounded-[var(--r-card)] py-3.5 text-[15px] font-semibold transition-colors ${isOn ? "bg-[var(--accent-ink)] text-white" : "bg-[var(--fill)] text-[var(--ink)] active:bg-[var(--fill-strong)]"}`}
             >
               {m} min
             </button>
@@ -187,7 +140,7 @@ function SleepTimerSheet({ open, onClose }: { open: boolean; onClose: () => void
           haptic("selection");
           pick({ kind: "eot" });
         }}
-        className={`mt-2.5 flex w-full items-center justify-between rounded-[14px] px-4 py-3.5 text-[15px] font-medium ${sleep?.mode.kind === "eot" ? "bg-[var(--accent)] text-white" : "bg-[var(--fill)] text-[var(--ink)] active:bg-[var(--fill-strong)]"}`}
+        className={`mt-2.5 flex w-full items-center justify-between rounded-[var(--r-card)] px-4 py-3.5 text-[15px] font-medium ${sleep?.mode.kind === "eot" ? "bg-[var(--accent-ink)] text-white" : "bg-[var(--fill)] text-[var(--ink)] active:bg-[var(--fill-strong)]"}`}
       >
         End of track
         <I.Chevron width={16} height={16} className="opacity-70" />
@@ -205,7 +158,7 @@ function SleepTimerSheet({ open, onClose }: { open: boolean; onClose: () => void
             if (e.key === "Enter" && Number(custom) >= 1) pick({ kind: "min", minutes: Number(custom) });
           }}
           placeholder="Minutes"
-          className="h-11 min-w-0 flex-1 rounded-[14px] bg-[var(--fill)] px-4 text-[15px] text-[var(--ink)] outline-none ring-1 ring-[var(--sep)] placeholder:text-[var(--mute)] focus:ring-[var(--accent)]"
+          className="h-11 min-w-0 flex-1 rounded-[var(--r-card)] bg-[var(--fill)] px-4 text-[15px] text-[var(--ink)] outline-none ring-1 ring-[var(--sep)] placeholder:text-[var(--mute)] focus:ring-[var(--accent)]"
         />
         <button
           onClick={() => {
@@ -215,7 +168,7 @@ function SleepTimerSheet({ open, onClose }: { open: boolean; onClose: () => void
             }
           }}
           disabled={!(Number(custom) >= 1)}
-          className="h-11 rounded-[14px] bg-[var(--accent)] px-5 text-[14.5px] font-semibold text-white disabled:opacity-30"
+          className="h-11 rounded-[var(--r-card)] bg-[var(--accent-ink)] px-4 text-[14.5px] font-semibold text-white disabled:opacity-30"
         >
           Start
         </button>
@@ -273,35 +226,52 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
             if (i.offset.y > 140 || i.velocity.y > 700) onClose();
           }}
         >
-          {/* Dynamic artwork-blur backdrop (theme changes with the art itself) */}
-          {t.hasArtwork && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={artworkUrl(t.id)} alt="" className="pointer-events-none absolute inset-0 -z-10 h-full w-full scale-125 object-cover opacity-[0.2] blur-3xl" aria-hidden onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
-          )}
+          {/* Cover-colour gradient backdrop — transform/opacity only, NO blur
+              filter (PR 1b §5.2). Falls back to the theme accent wash. */}
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 -z-10"
+            style={
+              artAccent
+                ? {
+                    background: `linear-gradient(180deg, ${artAccent}4d 0%, transparent 42%), linear-gradient(0deg, ${artAccent}33 0%, transparent 36%)`,
+                  }
+                : undefined
+            }
+          />
           <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-1/2 bg-gradient-to-b from-[var(--accent)]/10 to-transparent" aria-hidden />
           <div className="mx-auto flex h-full w-full max-w-md flex-col px-7 pb-[calc(env(safe-area-inset-bottom)+22px)] pt-[calc(env(safe-area-inset-top)+10px)]" onPointerDownCapture={(e) => { if ((e.target as HTMLElement).closest("input,button")) e.stopPropagation(); }}>
             <div className="flex items-center justify-between">
               <button onClick={onClose} aria-label="Close player" className="-ml-2 grid h-11 w-11 place-items-center text-[var(--mute)]">
                 <I.Down width={26} height={26} />
               </button>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[var(--accent)]/90">Now playing</div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[var(--accent-ink)]/90">Now playing</div>
               <button onClick={() => openTrack(t)} aria-label="Track options" className="-mr-2 grid h-11 w-11 place-items-center text-[var(--mute)]">
                 <I.More width={22} height={22} />
               </button>
             </div>
 
             <div className="flex min-h-0 flex-1 items-center justify-center py-5">
-              <motion.div animate={{ scale: p.playing ? 1 : 0.9 }} transition={{ type: "spring", damping: 24, stiffness: 220 }} className="aspect-square w-full max-w-[340px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)]">
-                <Artwork trackId={t.id} hasArt={t.hasArtwork} w={512} className="h-full w-full" rounded="rounded-[20px]" />
-              </motion.div>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={t.id}
+                  initial={{ opacity: 0, scale: p.playing ? 1 : 0.88 }}
+                  animate={{ opacity: 1, scale: p.playing ? 1 : 0.88 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ type: "spring", damping: 26, stiffness: 260, opacity: { duration: 0.18 } }}
+                  className="aspect-square w-full max-w-[340px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)]"
+                >
+                  <Artwork trackId={t.id} hasArt={t.hasArtwork} w={512} className="h-full w-full" rounded="rounded-[20px]" />
+                </motion.div>
+              </AnimatePresence>
             </div>
 
             <div className="flex items-end justify-between gap-4">
               <div className="min-w-0">
                 <div className="truncate text-[25px] font-bold leading-tight tracking-tight text-[var(--ink)]">{t.title}</div>
-                <div className="mt-0.5 truncate text-[16px] font-medium text-[var(--accent)]">{t.artist}</div>
+                <div className="mt-0.5 truncate text-[16px] font-medium text-[var(--accent-ink)]">{t.artist}</div>
               </div>
-              <button onClick={toggleFav} aria-label="Favorite" className={`mb-1 grid h-11 w-11 shrink-0 place-items-center ${t.favorite ? "text-[var(--accent)]" : "text-[var(--mute)]"}`}>
+              <button onClick={toggleFav} aria-label="Favorite" className={`mb-1 grid h-11 w-11 shrink-0 place-items-center ${t.favorite ? "text-[var(--accent-ink)]" : "text-[var(--mute)]"}`}>
                 <I.Heart width={24} height={24} filled={t.favorite} />
               </button>
             </div>
@@ -329,7 +299,7 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
                 }}
                 aria-label="Shuffle"
                 aria-pressed={p.shuffle}
-                className={`grid h-11 w-11 place-items-center ${p.shuffle ? "text-[var(--accent)]" : "text-[var(--mute)]"}`}
+                className={`grid h-11 w-11 place-items-center ${p.shuffle ? "text-[var(--accent-ink)]" : "text-[var(--mute)]"}`}
               >
                 <I.Shuffle />
               </button>
@@ -339,9 +309,9 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
                   p.prev();
                 }}
                 aria-label="Previous"
-                className="grid h-14 w-14 place-items-center text-[var(--ink)] active:opacity-60"
+                className="grid h-16 w-16 place-items-center text-[var(--ink)] active:opacity-60"
               >
-                <I.Prev width={32} height={32} />
+                <I.Prev width={34} height={34} />
               </button>
               <button
                 onClick={() => {
@@ -349,7 +319,7 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
                   p.toggle();
                 }}
                 aria-label={p.playing ? "Pause" : "Play"}
-                className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[var(--accent)] text-white active:scale-95"
+                className="grid h-[76px] w-[76px] place-items-center rounded-full bg-[var(--accent-ink)] text-white"
                 style={artAccent ? { boxShadow: `0 8px 30px -8px ${artAccent}73` } : { boxShadow: "0 8px 30px -8px rgba(250,45,72,0.45)" }}
               >
                 {p.buffering ? <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : p.playing ? <I.Pause width={30} height={30} /> : <I.Play width={30} height={30} className="translate-x-[2px]" />}
@@ -360,9 +330,9 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
                   p.next();
                 }}
                 aria-label="Next"
-                className="grid h-14 w-14 place-items-center text-[var(--ink)] active:opacity-60"
+                className="grid h-16 w-16 place-items-center text-[var(--ink)] active:opacity-60"
               >
-                <I.Next width={32} height={32} />
+                <I.Next width={34} height={34} />
               </button>
               <button
                 onClick={() => {
@@ -370,10 +340,10 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
                   p.cycleRepeat();
                 }}
                 aria-label={`Repeat ${p.repeat}`}
-                className={`relative grid h-11 w-11 place-items-center ${p.repeat !== "off" ? "text-[var(--accent)]" : "text-[var(--mute)]"}`}
+                className={`relative grid h-11 w-11 place-items-center ${p.repeat !== "off" ? "text-[var(--accent-ink)]" : "text-[var(--mute)]"}`}
               >
                 <I.Repeat />
-                {p.repeat === "one" && <span className="absolute right-1.5 top-1.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-[var(--accent)] text-[9px] font-bold text-white">1</span>}
+                {p.repeat === "one" && <span className="absolute right-1.5 top-1.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-[var(--accent-ink)] text-[9px] font-bold text-white">1</span>}
               </button>
             </div>
 
@@ -386,13 +356,13 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
               ) : (
                 <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-[var(--mute)]">Use your iPhone’s volume buttons.</span>
               )}
-              <button onClick={() => openTrack(t)} className="shrink-0 rounded-full px-3 py-1.5 text-[11.5px] font-medium tracking-wide text-[var(--accent)] ring-1 ring-[var(--accent)]/40" title={t.source}>
+              <button onClick={() => openTrack(t)} className="shrink-0 rounded-full px-3 py-1.5 text-[11.5px] font-medium tracking-wide text-[var(--accent-ink)] ring-1 ring-[var(--accent)]/40" title={t.source}>
                 {QUALITY_COPY[prefs.quality].label} · {t.sourceLossless ? "Lossless src" : "Lossy src"}
               </button>
-              <button onClick={() => { haptic("selection"); setSleepOpen(true); }} aria-label="Sleep timer" className={`relative grid h-11 w-11 shrink-0 place-items-center ${p.sleep ? "text-[var(--accent)]" : "text-[var(--mute)]"}`}>
+              <button onClick={() => { haptic("selection"); setSleepOpen(true); }} aria-label="Sleep timer" className={`relative grid h-11 w-11 shrink-0 place-items-center ${p.sleep ? "text-[var(--accent-ink)]" : "text-[var(--mute)]"}`}>
                 <I.Moon width={22} height={22} />
                 {sleepBadge && p.sleep?.mode.kind === "min" && (
-                  <span className="absolute -bottom-0.5 text-[8.5px] font-bold tabular-nums text-[var(--accent)]">{sleepBadge}</span>
+                  <span className="absolute -bottom-0.5 text-[8.5px] font-bold tabular-nums text-[var(--accent-ink)]">{sleepBadge}</span>
                 )}
               </button>
               <button onClick={() => { haptic("selection"); onQueue(); }} aria-label="Up Next" className="grid h-11 w-11 shrink-0 place-items-center text-[var(--mute)]">
@@ -425,7 +395,7 @@ export function QueueSheet({ open, onClose }: { open: boolean; onClose: () => vo
                 <button onClick={() => p.jumpTo(i)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   <Artwork trackId={t.id} hasArt={t.hasArtwork} size={42} rounded="rounded-[10px]" />
                   <span className="min-w-0">
-                    <span className={`block truncate text-[14.5px] font-medium ${isCur ? "text-[var(--accent)]" : "text-[var(--ink)]"}`}>{t.title}</span>
+                    <span className={`block truncate text-[14.5px] font-medium ${isCur ? "text-[var(--accent-ink)]" : "text-[var(--ink)]"}`}>{t.title}</span>
                     <span className="block truncate text-[12.5px] text-[var(--mute)]">{isCur ? "Playing now" : t.artist}</span>
                   </span>
                 </button>

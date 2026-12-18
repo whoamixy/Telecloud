@@ -14,7 +14,7 @@ function Action({ icon, label, onClick, active }: { icon: React.ReactNode; label
         haptic("light");
         onClick();
       }}
-      className="flex w-full items-center gap-4 py-3 text-left text-[15.5px] text-[var(--ink)] active:opacity-60"
+      className="flex w-full items-center gap-4 py-3 text-left t-body text-[var(--ink)] active:opacity-60"
     >
       <span className={active ? "text-[var(--gold)]" : "text-[var(--mute)]"}>{icon}</span>
       {label}
@@ -110,10 +110,10 @@ export function TrackSheet({ track, onClose }: { track: Track | null; onClose: (
               </button>
               <div className="mb-3 flex gap-2">
                 <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New playlist name" className="h-11 min-w-0 flex-1 rounded-xl bg-[var(--fill)] px-4 text-[15px] text-[var(--ink)] outline-none ring-1 ring-[var(--sep)] placeholder:text-[var(--mute)] focus:ring-[var(--accent)]" />
-                <button onClick={createAndAdd} disabled={!newName.trim()} className="rounded-xl px-4 text-[14px] font-semibold text-white disabled:opacity-30 bg-[var(--accent)]">Create</button>
+                <button onClick={createAndAdd} disabled={!newName.trim()} className="rounded-xl px-4 text-[14px] font-semibold text-white disabled:opacity-30 bg-[var(--accent-ink)]">Create</button>
               </div>
               {lists === null ? <Spinner /> : lists.length === 0 ? <p className="py-4 text-[13px] text-[var(--mute)]">No playlists yet — create the first one above.</p> : lists.map((p) => (
-                <button key={p.id} onClick={() => addTo(p.id)} className="flex w-full items-center justify-between border-b border-[var(--sep)] py-3.5 text-left text-[15.5px] text-[var(--ink)] active:opacity-60">
+                <button key={p.id} onClick={() => addTo(p.id)} className="flex w-full items-center justify-between border-b border-[var(--sep)] py-3.5 text-left t-body text-[var(--ink)] active:opacity-60">
                   {p.name}
                   <span className="text-[12.5px] text-[var(--mute)]">{p.tracks} tracks</span>
                 </button>
@@ -123,7 +123,7 @@ export function TrackSheet({ track, onClose }: { track: Track | null; onClose: (
             <>
               <div className="border-y border-[var(--sep)] py-1">
                 <Action icon={<I.Plus width={20} height={20} />} label="Play next" onClick={() => { playNext(t); toast("Playing next"); onClose(); }} />
-                <Action icon={<I.Queue width={20} height={20} />} label="Add to queue" onClick={() => { addToQueue(t); toast("Added to queue"); onClose(); }} />
+                <Action icon={<I.Queue width={20} height={20} />} label="Add to queue" onClick={() => { haptic("light"); addToQueue(t); toast("Added to queue"); onClose(); }} />
                 <Action icon={<I.Playlist width={20} height={20} />} label="Add to playlist" onClick={openLists} />
                 <Action icon={<I.Heart width={20} height={20} filled={t.favorite} />} label={t.favorite ? "Remove from favorites" : "Add to favorites"} active={t.favorite} onClick={fav} />
               </div>

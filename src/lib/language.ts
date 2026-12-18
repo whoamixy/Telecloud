@@ -43,3 +43,14 @@ export const LANGUAGE_LABELS: Record<Language, string> = {
   en: "English",
   other: "Other",
 };
+
+/**
+ * BCP-47 `lang` attribute for a title/artist string — "bn", "hi" or null.
+ * Drives correct TTS pronunciation and the +2px line-height rule for
+ * Bengali/Devanagari text (PR 1b). Latin/other scripts return null so the
+ * element keeps the document language.
+ */
+export function scriptOf(text: string): "bn" | "hi" | null {
+  const l = detectLanguage(text);
+  return l === "bn" || l === "hi" ? l : null;
+}

@@ -3,6 +3,8 @@ import { AnimatePresence, motion, MotionConfig } from "framer-motion";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppContext, type Detail, type LibraryMode, type Tab } from "./app-context";
+import { sharedActiveNow, sharedCoverTransition } from "@/lib/viewTransition";
+import { flushSync } from "react-dom";
 import { FullPlayer, MiniPlayer, QueueSheet } from "./Player";
 import { TrackSheet } from "./TrackSheet";
 import { I } from "./ui";
@@ -72,7 +74,7 @@ function Gate({ state }: { state: AuthState }) {
   return (
     <div className="grid min-h-dvh place-items-center px-8 text-center">
       <div>
-        <div className="mx-auto mb-7 grid h-20 w-20 place-items-center rounded-full bg-[var(--fill)] text-[var(--accent)]">
+        <div className="mx-auto mb-7 grid h-20 w-20 place-items-center rounded-full bg-[var(--fill)] text-[var(--accent-ink)]">
           {state === "loading" ? <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--fill-strong)] border-t-[var(--accent)]" /> : <I.Shield width={30} height={30} />}
         </div>
         {t && <h1 className="text-[26px] font-bold tracking-tight text-[var(--ink)]">{t}</h1>}
@@ -362,10 +364,16 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
       },
       openPlayer: () => setPlayerOpen(true),
       openQueue: () => setQueueOpen(true),
-      open: (d: Detail) => {
+      open: (d: Detail, sourceEl?: Element | null) => {
         if (!detail) scrollMem.current[tab] = window.scrollY; // remember tab position under the detail
-        setDetail(d);
-        window.scrollTo({ top: 0 });
+        const apply = () => {
+          setDetail(d);
+          window.scrollTo({ top: 0 });
+        };
+        // Shared-element morph (PR 1b §5.2): flush the destination render
+        // inside the View Transition update callback; without API support
+        // (or with reduced motion) this is a plain step.
+        sharedCoverTransition(sourceEl, () => flushSync(apply));
       },
       back: () => {
         setDetail(null);
@@ -413,7 +421,7 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
           style={{ paddingTop: "env(safe-area-inset-top)", background: "var(--bg)", borderBottom: "1px solid var(--sep)" }}
           aria-hidden={!compactVisible}
         >
-          <div className="flex h-11 items-center justify-between px-5">
+          <div className="flex h-11 items-center justify-between px-4">
             <span className="truncate text-[17px] font-semibold tracking-tight text-[var(--ink)]">{compactTitle}</span>
             {tab !== "settings" && (
               <button
@@ -438,7 +446,13 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
         </div>
         {detail && (
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={JSON.stringify(detail)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+            <motion.div
+              key={JSON.stringify(detail)}
+              initial={sharedActiveNow() ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+            >
               <DetailView detail={detail} />
             </motion.div>
           </AnimatePresence>
@@ -457,7 +471,7 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
                 onClick={() => setTab(n.id)}
                 aria-label={n.label}
                 aria-current={active}
-                className={`flex min-h-[52px] flex-1 flex-col items-center gap-[3px] pb-2 pt-2 transition-colors ${active ? "text-[var(--accent)]" : "text-[var(--mute)]"}`}
+                className={`flex min-h-[52px] flex-1 flex-col items-center gap-[3px] pb-2 pt-2 transition-colors ${active ? "text-[var(--accent-ink)]" : "text-[var(--mute)]"}`}
               >
                 {n.icon({ width: 24, height: 24 })}
                 <span className="text-[10px] font-medium tracking-[0.01em]">{n.label}</span>
@@ -488,7 +502,7 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
                   setOffline(false);
                   bump();
                 }}
-                className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-1 text-[11.5px] font-semibold text-white active:opacity-85"
+                className="shrink-0 rounded-full bg-[var(--accent-ink)] px-3 py-1 text-[11.5px] font-semibold text-white active:opacity-85"
               >
                 Retry
               </button>
@@ -497,7 +511,7 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
         )}
         {toastMsg && (
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="pointer-events-none fixed inset-x-0 z-[70] flex justify-center px-6" style={{ bottom: "calc(env(safe-area-inset-bottom) + 140px)" }}>
-            <div className="max-w-sm rounded-full bg-[var(--ink)] px-5 py-2.5 text-center text-[13.5px] font-medium text-[var(--bg)] shadow-[var(--shadow)]">{toastMsg}</div>
+            <div className="max-w-sm rounded-full bg-[var(--ink)] px-4 py-2.5 text-center text-[13.5px] font-medium text-[var(--bg)] shadow-[var(--shadow)]">{toastMsg}</div>
           </motion.div>
         )}
       </AnimatePresence>

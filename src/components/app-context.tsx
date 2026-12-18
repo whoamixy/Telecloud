@@ -3,7 +3,13 @@ import { createContext, useContext } from "react";
 import type { Prefs, Track } from "@/services/api";
 
 export type Detail =
-  | { kind: "album"; album: string; artist: string }
+  | {
+      kind: "album";
+      album: string;
+      artist: string;
+      /** Cover track known by the caller — renders instantly (VT morph target). */
+      coverTrackId?: string | null;
+    }
   | { kind: "artist"; artist: string }
   | { kind: "playlist"; id: number; name: string };
 
@@ -19,7 +25,11 @@ export type AppCtx = {
   openTrack: (t: Track) => void;
   openPlayer: () => void;
   openQueue: () => void;
-  open: (d: Detail) => void;
+  /**
+   * Open a detail screen. `sourceEl` (optional) is the tapped cover — the
+   * View Transitions API morphs it into the detail cover (PR 1b §5.2).
+   */
+  open: (d: Detail, sourceEl?: Element | null) => void;
   back: () => void;
   tab: Tab;
   setTab: (t: Tab) => void;

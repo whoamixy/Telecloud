@@ -23,7 +23,7 @@ type SettingsData = { library: { tracks: number; durationSec: number; storedFile
 
 function Group({ title, children, note }: { title: string; children: React.ReactNode; note?: string }) {
   return (
-    <section className="mt-9 px-5">
+    <section className="mt-9 px-4">
       <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-[0.07em] text-[var(--mute)]">{title}</h2>
       {children}
       {note && <p className="mt-3 text-[12px] leading-relaxed text-[var(--mute)]">{note}</p>}
@@ -35,7 +35,7 @@ function Row({ k, v, tone }: { k: string; v: React.ReactNode; tone?: "good" | "b
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-[var(--sep)] py-3 text-[14.5px] last:border-0">
       <span className="text-[var(--mute)]">{k}</span>
-      <span className={`text-right ${tone === "bad" ? "text-red-500" : tone === "good" ? "text-[var(--accent)]" : "text-[var(--ink)]"}`}>{v}</span>
+      <span className={`text-right ${tone === "bad" ? "text-red-500" : tone === "good" ? "text-[var(--accent-ink)]" : "text-[var(--ink)]"}`}>{v}</span>
     </div>
   );
 }
@@ -99,11 +99,11 @@ export default function Settings() {
     // (#f2f2f7) — never white-on-white (E3 washed-out cards). Dark themes use
     // the same variable as their base colour, so nothing changes there.
     <div className="min-h-dvh bg-[var(--grouped)] pb-8">
-      <header className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
-        <button onClick={settingsBack} aria-label="Back" className="-ml-2 -mt-1 mb-1 grid h-9 w-9 place-items-center rounded-full text-[var(--accent)] active:bg-[var(--fill)]">
+      <header className="px-4 pt-[calc(env(safe-area-inset-top)+28px)]">
+        <button onClick={settingsBack} aria-label="Back" className="-ml-2 -mt-1 mb-1 grid h-9 w-9 place-items-center rounded-full text-[var(--accent-ink)] active:bg-[var(--fill)]">
           <I.Back width={24} height={24} />
         </button>
-        <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Settings</h1>
+        <h1 className="t-title-lg text-[var(--ink)]">Settings</h1>
       </header>
 
       <Group title="Audio quality" note="Your original is always kept. Other qualities are generated as separate files and stored as their own Telegram messages. Converting lossy audio to FLAC never restores lost detail — such results are clearly marked.">

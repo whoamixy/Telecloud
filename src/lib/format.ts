@@ -20,6 +20,24 @@ export function fmtDuration(sec: number) {
   return `${m}:${String(r).padStart(2, "0")}`;
 }
 
+/** Track fields the quality badge reads. */
+export type QualitySource = {
+  sourceCodec?: string | null;
+  sourceBitrateKbps?: number | null;
+  sourceLossless: boolean;
+};
+
+/**
+ * Compact quality badge for a track row (PR 1b): "MP3 320" for lossy
+ * sources, codec only for lossless ("FLAC"), "—" when unknown.
+ */
+export function qualityBadge(t: QualitySource): string {
+  if (!t.sourceCodec) return "—";
+  const codec = t.sourceCodec.toUpperCase();
+  if (t.sourceLossless) return codec;
+  return t.sourceBitrateKbps ? `${codec} ${t.sourceBitrateKbps}` : codec;
+}
+
 export function sourceLabel(t: {
   sourceCodec?: string | null;
   sourceBitrateKbps?: number | null;
