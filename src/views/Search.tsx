@@ -43,8 +43,8 @@ export default function Search() {
 
   return (
     <div className="pb-6">
-      <header className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
-        <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Search</h1>
+      <header className="px-4 pt-[calc(env(safe-area-inset-top)+28px)]">
+        <h1 className="t-title-lg text-[var(--ink)]">Search</h1>
         <div className="relative mt-5">
           <I.Search width={18} height={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--mute)]" />
           <input
@@ -62,7 +62,7 @@ export default function Search() {
       <div className="mt-4">
         {!term ? (
           recent.length > 0 ? (
-            <div className="px-5">
+            <div className="px-4">
               <div className="mb-2 text-[12px] uppercase tracking-[0.2em] text-[var(--mute)]">Recent searches</div>
               {recent.map((r) => (
                 <button key={r} onClick={() => setQ(r)} className="block w-full border-b border-[var(--sep)] py-3 text-left text-[15px] text-[var(--ink)] last:border-b-0">
@@ -79,7 +79,7 @@ export default function Search() {
           <Empty title="No matches">Nothing in your library matches “{term}”.</Empty>
         ) : (
           <>
-            {total != null && <div className="px-5 pb-2 text-[12.5px] text-[var(--mute)]">{total} {total === 1 ? "result" : "results"}</div>}
+            {total != null && <div className="px-4 pb-2 text-[12.5px] text-[var(--mute)]">{total} {total === 1 ? "result" : "results"}</div>}
             <TrackList tracks={items} />
             {(hasMore || loading) && <div ref={sentinel}><Spinner /></div>}
           </>

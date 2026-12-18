@@ -9,7 +9,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
   return (
     <div className="grid min-h-dvh place-items-center px-8 text-center">
       <div>
-        <div className="mx-auto mb-6 grid h-16 w-16 place-items-center rounded-full bg-[var(--fill)] text-[24px] text-[var(--accent)]">!</div>
+        <div className="mx-auto mb-6 grid h-16 w-16 place-items-center rounded-full bg-[var(--fill)] text-[24px] text-[var(--accent-ink)]">!</div>
         <h1 className="text-[24px] font-bold tracking-tight text-[var(--ink)]">Something went wrong</h1>
         <p className="mx-auto mt-3 max-w-sm text-[14px] leading-relaxed text-[var(--mute)]">The app hit a problem while rendering. Your music is safe — try again.</p>
         {error.message && (
@@ -18,7 +18,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
             {error.digest ? ` (${error.digest})` : ""}
           </p>
         )}
-        <button onClick={reset} className="mt-6 rounded-full bg-[var(--accent)] px-7 py-3 text-[15px] font-semibold text-white active:opacity-85">
+        <button onClick={reset} className="mt-6 rounded-full bg-[var(--accent-ink)] px-7 py-3 text-[15px] font-semibold text-white active:opacity-85">
           Reload
         </button>
       </div>

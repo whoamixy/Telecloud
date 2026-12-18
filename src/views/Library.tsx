@@ -82,10 +82,10 @@ function Songs({ mode }: { mode: "songs" | "recent" | "played" | "favorites" }) 
   return (
     <>
       {mode === "songs" && <LangChips lang={lang} setLang={setLang} />}
-      {total != null && <div className="px-5 pb-2 text-[12.5px] text-[var(--mute)]">{total.toLocaleString()} {total === 1 ? "track" : "tracks"}</div>}
+      {total != null && <div className="px-4 pb-2 text-[12.5px] text-[var(--mute)]">{total.toLocaleString()} {total === 1 ? "track" : "tracks"}</div>}
       <TrackList tracks={items} />
       {error && (
-        <div className="flex items-center justify-center gap-3 px-5 py-4 text-[13px] text-[var(--mute)]">
+        <div className="flex items-center justify-center gap-3 px-4 py-4 text-[13px] text-[var(--mute)]">
           <span>Couldn’t load more.</span>
           <button onClick={reload} className="rounded-full bg-[var(--fill)] px-4 py-1.5 text-[12.5px] font-semibold text-[var(--ink)] active:bg-[var(--fill-strong)]">
             Retry
@@ -99,9 +99,9 @@ function Songs({ mode }: { mode: "songs" | "recent" | "played" | "favorites" }) 
 
 function LangChips({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
   return (
-    <div className="no-scrollbar flex gap-2 overflow-x-auto px-5 pb-2.5">
+    <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-2.5">
       {LANGS.map((l) => (
-        <Pill key={l.id} active={lang === l.id} onClick={() => setLang(l.id)}>
+        <Pill key={l.id} active={lang === l.id} onClick={() => setLang(l.id)} lang={l.id === "bn" ? "bn" : l.id === "hi" ? "hi" : undefined}>
           {l.label}
         </Pill>
       ))}
@@ -114,10 +114,10 @@ function Albums() {
   const { items, hasMore, loading, sentinel } = useInfinite<Album>((o) => `/api/library/albums?offset=${o}&limit=30`, []);
   if (!items.length && loading)
     return (
-      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-5">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-4">
         {Array.from({ length: 4 }, (_, i) => (
           <div key={i}>
-            <div className="skeleton aspect-square w-full rounded-[14px]" />
+            <div className="skeleton aspect-square w-full rounded-[var(--r-card)]" />
             <div className="skeleton mt-2.5 h-3.5 w-4/5 rounded-full" />
             <div className="skeleton mt-1.5 h-3 w-3/5 rounded-full" />
           </div>
@@ -127,12 +127,15 @@ function Albums() {
   if (!items.length && !loading) return <Empty title="No albums yet">Albums appear as music is added.</Empty>;
   return (
     <>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-5 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-4 md:grid-cols-3">
         {items.map((a) => (
-          <button key={`${a.album}|${a.artist}`} onClick={() => open({ kind: "album", album: a.album, artist: a.artist })} className="text-left active:opacity-70">
-            <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full" rounded="rounded-xl" fallbackLabel={a.album} />
-            <div className="mt-2 line-clamp-2 text-[15.5px] font-semibold leading-snug text-[var(--ink)]">{a.album}</div>
+          <button key={`${a.album}|${a.artist}`} onClick={(e) => open({ kind: "album", album: a.album, artist: a.artist, coverTrackId: a.coverTrackId }, e.currentTarget)} className="list-enter text-left transition-transform active:scale-[0.97]">
+            <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full shadow-[var(--elev-1)]" rounded="rounded-[var(--r-card)]" fallbackLabel={a.album} />
+            <div className="mt-2 truncate text-[15px] font-semibold leading-snug text-[var(--ink)]">{a.album}</div>
             <div className="truncate text-[12.5px] text-[var(--mute)]">{a.artist} · {a.tracks} {a.tracks === 1 ? "track" : "tracks"}</div>
+            {!a.coverTrackId && (
+              <span aria-hidden className="mt-0.5 block truncate text-[11px] font-medium text-[var(--mute)]">Add cover</span>
+            )}
           </button>
         ))}
       </div>
@@ -149,7 +152,7 @@ function Artists() {
   return (
     <>
       {items.map((a) => (
-        <button key={a.artist} onClick={() => open({ kind: "artist", artist: a.artist })} className="flex w-full items-center gap-4 px-5 py-2 text-left active:opacity-70">
+        <button key={a.artist} onClick={() => open({ kind: "artist", artist: a.artist })} className="list-enter flex w-full items-center gap-4 px-4 py-2 text-left active:opacity-70">
           <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} size={52} rounded="rounded-full" fallbackLabel={a.artist} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[16px] text-[var(--ink)]">{a.artist}</span>
@@ -177,11 +180,11 @@ export default function Library({ initialMode, onModeChange }: { initialMode?: L
   };
   return (
     <div className="pb-6">
-      <header className="flex items-start justify-between px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
-        <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Library</h1>
+      <header className="flex items-start justify-between px-4 pt-[calc(env(safe-area-inset-top)+28px)]">
+        <h1 className="t-title-lg text-[var(--ink)]">Library</h1>
         <SettingsButton />
       </header>
-      <div className="no-scrollbar sticky top-0 z-20 mt-4 flex gap-2 overflow-x-auto bg-[var(--bg)]/90 px-5 py-2.5 backdrop-blur-md">
+      <div className="no-scrollbar sticky top-0 z-20 mt-4 flex gap-2 overflow-x-auto bg-[var(--bg)]/90 px-4 py-2.5 backdrop-blur-md">
         {MODES.map((m) => (
           <Pill key={m.id} active={mode === m.id} onClick={() => setMode(m.id)}>
             {m.label}

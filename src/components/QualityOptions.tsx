@@ -40,7 +40,7 @@ export function QualityOptions({
         const active = selected === q;
         const flagged = r && (r.authenticity === "lossy-source" || r.authenticity === "source-limited" || r.authenticity === "transcoded-lossy");
         return (
-          <div key={q} className={`rounded-[16px] p-4 transition-colors ${active ? "bg-[var(--accent)]/10 ring-1 ring-[var(--accent)]" : "bg-[var(--fill)] ring-1 ring-[var(--sep)]"}`}>
+          <div key={q} className={`rounded-[16px] p-4 transition-colors ${active ? "bg-[var(--accent-ink)]/10 ring-1 ring-[var(--accent)]" : "bg-[var(--fill)] ring-1 ring-[var(--sep)]"}`}>
             <button
               onClick={() => {
                 haptic("selection");
@@ -48,7 +48,7 @@ export function QualityOptions({
               }}
               className="flex w-full items-start gap-3 text-left"
             >
-              <span className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full ring-1 ${active ? "bg-[var(--accent)] text-white ring-[var(--accent)]" : "ring-[var(--sep)]"}`}>
+              <span className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full ring-1 ${active ? "bg-[var(--accent-ink)] text-white ring-[var(--accent)]" : "ring-[var(--sep)]"}`}>
                 {active && <I.Check width={12} height={12} strokeWidth={2.6} />}
               </span>
               <span className="min-w-0 flex-1">
