@@ -4,17 +4,8 @@ import { Artwork, Empty, I, SeeAll, SectionTitle, Sheet, SkeletonList, SkeletonS
 import { TrackList } from "@/components/TrackRow";
 import { useApp } from "@/components/app-context";
 import { usePlayer } from "@/player/PlayerProvider";
-import { api, fmtTime, type Track } from "@/services/api";
-
-type HomeData = {
-  library: { totalTracks: number };
-  continueTrack: Track | null;
-  continuePosition: number;
-  recentlyAdded: Track[];
-  featuredAlbums: { album: string; artist: string; coverTrackId: string | null }[];
-  quickPlay: Track[];
-  recentlyPlayed: Track[];
-};
+import { api, fmtTime } from "@/services/api";
+import { normalizeHomeData, totalTracksOf, type HomeData } from "@/lib/home-data";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -32,17 +23,31 @@ export default function Home() {
   const { playQueue } = usePlayer();
   const [d, setD] = useState<HomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   const [showQuickAll, setShowQuickAll] = useState(false);
 
   useEffect(() => {
-    api<HomeData>("/api/home").then(setD).catch((e) => setError((e as Error).message));
-  }, []);
+    // Normalize on arrival: missing/garbage stats (e.g. no `library` object)
+    // degrade to safe defaults instead of white-screening the view.
+    api<unknown>("/api/home")
+      .then((raw) => setD(normalizeHomeData(raw)))
+      .catch((e) => setError((e as Error).message));
+  }, [reload]);
 
   if (error) {
     return (
       <div className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
         <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Listen Now</h1>
         <p className="mt-4 text-[14px] text-[var(--accent)]">{error}</p>
+        <button
+          onClick={() => {
+            setError(null);
+            setReload((n) => n + 1);
+          }}
+          className="mt-5 rounded-full bg-[var(--accent)] px-6 py-2.5 text-[14px] font-semibold text-white active:opacity-85"
+        >
+          Reload
+        </button>
       </div>
     );
   }
@@ -63,7 +68,9 @@ export default function Home() {
   };
 
   const loading = !d;
-  const empty = d && d.library.totalTracks === 0 && !d.continueTrack;
+  const total = totalTracksOf(d);
+  const cont = d?.continueListening ?? null;
+  const empty = Boolean(d) && total === 0 && !cont;
 
   return (
     <div className="pb-6">
@@ -71,7 +78,7 @@ export default function Home() {
         <div>
           <div className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">{greeting()}</div>
           <h1 className="mt-1 text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Listen Now</h1>
-          <div className="mt-2 text-[13.5px] text-[var(--mute)]">{loading ? "…" : `${d!.library.totalTracks} songs in your cloud library`}</div>
+          <div className="mt-2 text-[13.5px] text-[var(--mute)]">{loading ? "…" : `${total} songs in your cloud library`}</div>
         </div>
         <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-1 grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
           <I.Gear width={22} height={22} />
@@ -92,20 +99,20 @@ export default function Home() {
 
       {empty && <Empty title="Your library is empty">Forward music files to your bot — they will show up here.</Empty>}
 
-      {d?.continueTrack && (
+      {cont?.track && (
         <button
           onClick={() => {
-            playQueue([d.continueTrack!], 0, { seek: d.continuePosition });
+            playQueue([cont.track], 0, { seek: cont.positionSec });
             openPlayer();
           }}
           className="mt-5 flex w-[calc(100%-2.5rem)] items-center gap-4 rounded-[18px] bg-[var(--fill)] p-3.5 text-left active:opacity-80"
         >
-          <Artwork trackId={d.continueTrack.id} hasArt={d.continueTrack.hasArtwork} size={64} rounded="rounded-[12px]" />
+          <Artwork trackId={cont.track.id} hasArt={cont.track.hasArtwork} size={64} rounded="rounded-[12px]" />
           <span className="min-w-0 flex-1">
             <span className="block text-[11.5px] font-semibold uppercase tracking-wider text-[var(--accent)]">Continue listening</span>
-            <span className="mt-1 block truncate text-[16.5px] font-semibold text-[var(--ink)]">{d.continueTrack.title}</span>
+            <span className="mt-1 block truncate text-[16.5px] font-semibold text-[var(--ink)]">{cont.track.title}</span>
             <span className="mt-0.5 block truncate text-[13px] text-[var(--mute)]">
-              {d.continueTrack.artist} · {fmtTime(d.continuePosition)}
+              {cont.track.artist} · {fmtTime(cont.positionSec)}
             </span>
           </span>
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--accent)] text-white">
@@ -146,7 +153,7 @@ export default function Home() {
         </>
       )}
 
-      {d && !d.continueTrack && d.quickPlay.length === 0 && d.recentlyPlayed.length === 0 && d.library.totalTracks > 0 && (
+      {d && !cont && d.quickPlay.length === 0 && d.recentlyPlayed.length === 0 && total > 0 && (
         <Empty title="Nothing played yet">Start from Browse or Library — your listening history will collect here.</Empty>
       )}
 

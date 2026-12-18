@@ -36,7 +36,7 @@ export async function GET(req: Request) {
       ? { track: serializeTrack(lastPlay.t), positionSec: lastPlay.p.positionSec }
       : null;
   return json({
-    total: total[0].n,
+    total: total?.[0]?.n ?? 0,
     recentlyAdded: added.map(serializeTrack),
     recentlyPlayed: played.map(serializeTrack),
     continueListening: cont,
