@@ -37,14 +37,24 @@ export const TrackRow = memo(function TrackRow({ track, onPlay, index, showAlbum
           <Artwork trackId={track.id} hasArt={track.hasArtwork} size={48} />
         )}
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[15.5px] font-medium ${active ? "text-[var(--accent)]" : "text-[var(--ink)]"}`}>{track.title}</span>
-          <span className="mt-0.5 flex items-center gap-1.5 truncate text-[13px] text-[var(--mute)]">
+          {/* Two lines are free — never cut a title at one (§5.3). */}
+          <span className={`line-clamp-2 text-[15.5px] font-medium leading-snug ${active ? "text-[var(--accent)]" : "text-[var(--ink)]"}`}>{track.title}</span>
+          <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-[var(--mute)]">
             {track.status !== "ready" && track.status !== "processing" && <I.Warn width={12} height={12} className="shrink-0 text-[var(--accent)]" />}
-            {track.status === "processing" && <span className="text-[var(--accent)]">Backing up · </span>}
-            <span className="truncate">{showAlbum ? `${track.artist} · ${track.album}` : track.artist}</span>
+            {track.status === "processing" && <span className="shrink-0 text-[var(--accent)]">Backing up · </span>}
+            {/* "Unknown Album" is metadata absence, not information — show the artist only. */}
+            <span className="truncate">{showAlbum && track.album && track.album !== "Unknown Album" ? `${track.artist} · ${track.album}` : track.artist}</span>
+            {track.language && track.language !== "unknown" && (
+              <span className="shrink-0 rounded bg-[var(--fill)] px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide text-[var(--mute)]" title="Detected language">
+                {track.language === "other" ? "?" : track.language}
+              </span>
+            )}
+            <span className="shrink-0 rounded bg-[var(--fill)] px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide text-[var(--mute)]" title={track.source}>
+              {track.sourceLossless ? "Lossless" : "Lossy"}
+            </span>
           </span>
         </span>
-        <span className="text-[12.5px] tabular-nums text-[var(--mute)]">{fmtTime(track.durationSec)}</span>
+        <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--mute)]">{fmtTime(track.durationSec)}</span>
       </button>
       <button aria-label="Track options" onClick={() => openTrack(track)} className="-mr-2 grid h-9 w-9 shrink-0 place-items-center text-[var(--mute)] active:text-[var(--ink)]">
         <I.More width={20} height={20} />
@@ -58,10 +68,22 @@ export function PlayShuffleBar({ tracks }: { tracks: Track[] }) {
   if (!tracks.length) return null;
   return (
     <div className="flex gap-3 px-5 pb-3">
-      <button onClick={() => playQueue(tracks, 0, { shuffle: false })} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-[14px] font-semibold tracking-wide text-white active:opacity-80">
+      <button
+        onClick={() => {
+          haptic("light");
+          playQueue(tracks, 0, { shuffle: false });
+        }}
+        className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-[14px] font-semibold tracking-wide text-white active:opacity-80"
+      >
         <I.Play width={16} height={16} /> Play
       </button>
-      <button onClick={() => playQueue(tracks, 0, { shuffle: true })} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full text-[14px] font-medium tracking-wide text-[var(--accent)] ring-1 ring-[var(--accent)]/40 active:bg-[var(--fill)]">
+      <button
+        onClick={() => {
+          haptic("light");
+          playQueue(tracks, 0, { shuffle: true });
+        }}
+        className="flex h-11 flex-1 items-center justify-center gap-2 rounded-full text-[14px] font-medium tracking-wide text-[var(--accent)] ring-1 ring-[var(--accent)]/40 active:bg-[var(--fill)]"
+      >
         <I.Shuffle width={16} height={16} /> Shuffle
       </button>
     </div>

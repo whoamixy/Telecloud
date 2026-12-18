@@ -1,4 +1,5 @@
 "use client";
+import type { CSSProperties } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { Artwork, I, Sheet } from "./ui";
@@ -8,6 +9,7 @@ import { usePlayer } from "@/player/PlayerProvider";
 import { haptic } from "@/lib/haptics";
 import { SLEEP_PRESETS_MIN, sleepLabel, type SleepMode } from "@/player/sleepTimer";
 import { api, artworkUrl, fmtTime } from "@/services/api";
+import { dominantAccent } from "@/lib/dominant";
 
 function Range({ value, max, onChange, label }: { value: number; max: number; onChange: (v: number) => void; label: string }) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
@@ -24,6 +26,53 @@ function Range({ value, max, onChange, label }: { value: number; max: number; on
       style={{ ["--p" as string]: `${pct}%` }}
     />
   );
+}
+
+/* ---------------------- cover-driven accent (§5.3) ---------------------- */
+const artAccentCache = new Map<string, string>();
+
+/** Dominant colour of the current cover, computed once per track (cached). */
+function useArtAccent(trackId: string | null, hasArt: boolean): string | null {
+  const [accent, setAccent] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      await Promise.resolve(); // hop: state updates below are async-reachable
+      if (!alive) return;
+      if (!trackId || !hasArt) {
+        setAccent(null);
+        return;
+      }
+      const hit = artAccentCache.get(trackId);
+      if (hit) {
+        setAccent(hit);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const size = 48;
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          if (!ctx) return;
+          ctx.drawImage(img, 0, 0, size, size);
+          const color = dominantAccent(ctx.getImageData(0, 0, size, size).data);
+          if (!color) return;
+          artAccentCache.set(trackId, color);
+          if (alive) setAccent(color);
+        } catch {
+          /* tainted canvas or decode failure — keep the default accent */
+        }
+      };
+      img.src = artworkUrl(trackId, 96);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [trackId, hasArt]);
+  return accent;
 }
 
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
@@ -187,6 +236,8 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
   const t = p.current;
   const [favBusy, setFavBusy] = useState(false);
   const [sleepOpen, setSleepOpen] = useState(false);
+  // Cover-driven accent: overrides --accent for this sheet only (§5.3).
+  const artAccent = useArtAccent(t?.id ?? null, Boolean(t?.hasArtwork));
 
   const toggleFav = async () => {
     if (!t || favBusy) return;
@@ -210,6 +261,7 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
       {open && t && (
         <motion.div
           className="fixed inset-0 z-50 flex flex-col bg-[var(--bg)]"
+          style={artAccent ? ({ "--accent": artAccent } as CSSProperties) : undefined}
           initial={{ y: "100%" }}
           animate={{ y: 0 }}
           exit={{ y: "100%" }}
@@ -240,7 +292,7 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
 
             <div className="flex min-h-0 flex-1 items-center justify-center py-5">
               <motion.div animate={{ scale: p.playing ? 1 : 0.9 }} transition={{ type: "spring", damping: 24, stiffness: 220 }} className="aspect-square w-full max-w-[340px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.6)]">
-                <Artwork trackId={t.id} hasArt={t.hasArtwork} className="h-full w-full" rounded="rounded-[20px]" />
+                <Artwork trackId={t.id} hasArt={t.hasArtwork} w={512} className="h-full w-full" rounded="rounded-[20px]" />
               </motion.div>
             </div>
 
@@ -297,7 +349,8 @@ export function FullPlayer({ open, onClose, onQueue }: { open: boolean; onClose:
                   p.toggle();
                 }}
                 aria-label={p.playing ? "Pause" : "Play"}
-                className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[var(--accent)] text-white shadow-[0_8px_30px_-8px_rgba(250,45,72,0.45)] active:scale-95"
+                className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[var(--accent)] text-white active:scale-95"
+                style={artAccent ? { boxShadow: `0 8px 30px -8px ${artAccent}73` } : { boxShadow: "0 8px 30px -8px rgba(250,45,72,0.45)" }}
               >
                 {p.buffering ? <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : p.playing ? <I.Pause width={30} height={30} /> : <I.Play width={30} height={30} className="translate-x-[2px]" />}
               </button>
@@ -394,6 +447,3 @@ export function QueueSheet({ open, onClose }: { open: boolean; onClose: () => vo
     </Sheet>
   );
 }
-
-/** Sleep timer sheet is rendered by FullPlayer; export for tests/tools. */
-export { SleepTimerSheet };

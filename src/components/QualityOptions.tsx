@@ -1,6 +1,7 @@
 "use client";
 import { I } from "./ui";
 import { fmtBytes, type Quality, type QualityRow } from "@/services/api";
+import { haptic } from "@/lib/haptics";
 
 export const QUALITY_COPY: Record<Quality, { label: string; headline: string; detail: string; size: string; limits: string }> = {
   low: { label: "Low", headline: "AAC · 128 kbps", detail: "Smallest files, ideal on mobile data.", size: "≈ 1 MB per minute", limits: "Lossy. Never improves an already-lossy source." },
@@ -40,7 +41,13 @@ export function QualityOptions({
         const flagged = r && (r.authenticity === "lossy-source" || r.authenticity === "source-limited" || r.authenticity === "transcoded-lossy");
         return (
           <div key={q} className={`rounded-[16px] p-4 transition-colors ${active ? "bg-[var(--accent)]/10 ring-1 ring-[var(--accent)]" : "bg-[var(--fill)] ring-1 ring-[var(--sep)]"}`}>
-            <button onClick={() => onSelect(q)} className="flex w-full items-start gap-3 text-left">
+            <button
+              onClick={() => {
+                haptic("selection");
+                onSelect(q);
+              }}
+              className="flex w-full items-start gap-3 text-left"
+            >
               <span className={`mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full ring-1 ${active ? "bg-[var(--accent)] text-white ring-[var(--accent)]" : "ring-[var(--sep)]"}`}>
                 {active && <I.Check width={12} height={12} strokeWidth={2.6} />}
               </span>

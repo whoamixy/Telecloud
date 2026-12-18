@@ -5,10 +5,17 @@ import { QualityOptions } from "./QualityOptions";
 import { useApp } from "./app-context";
 import { usePlayer } from "@/player/PlayerProvider";
 import { api, fmtBytes, type PlaylistSummary, type Quality, type Track, type TrackDetail } from "@/services/api";
+import { haptic } from "@/lib/haptics";
 
 function Action({ icon, label, onClick, active }: { icon: React.ReactNode; label: string; onClick: () => void; active?: boolean }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-4 py-3 text-left text-[15.5px] text-[var(--ink)] active:opacity-60">
+    <button
+      onClick={() => {
+        haptic("light");
+        onClick();
+      }}
+      className="flex w-full items-center gap-4 py-3 text-left text-[15.5px] text-[var(--ink)] active:opacity-60"
+    >
       <span className={active ? "text-[var(--gold)]" : "text-[var(--mute)]"}>{icon}</span>
       {label}
     </button>

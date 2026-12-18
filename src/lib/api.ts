@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { jobs, tracks, trackVersions } from "@/db/schema";
@@ -105,8 +106,20 @@ export async function resolveVersion(t: TrackRow, requested: Quality | null) {
   return streamCandidates(versions, requested, cfg().isLocalApi)[0] ?? null;
 }
 
+/** Weak ETag over the JSON body — lets an unchanged list cost one tiny 304. */
+export function computeEtag(data: unknown): string {
+  return `W/"${createHash("sha1").update(JSON.stringify(data)).digest("base64url").slice(0, 24)}"`;
+}
+
+/** Return a 304 when the client already holds this exact payload (spec §5.1). */
+export function notModified(req: Request, data: unknown): Response | null {
+  const etag = computeEtag(data);
+  if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+  return null;
+}
+
 export const json = (data: unknown, init?: ResponseInit) =>
-  Response.json(data, { ...init, headers: { "cache-control": "private, no-store", ...(init?.headers ?? {}) } });
+  Response.json(data, { ...init, headers: { "cache-control": "private, no-store", etag: computeEtag(data), ...(init?.headers ?? {}) } });
 
 export function intParam(url: URL, name: string, def: number, max: number) {
   const n = Number(url.searchParams.get(name));

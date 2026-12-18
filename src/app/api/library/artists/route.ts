@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
 import { guard, isResponse } from "@/lib/auth";
-import { intParam, json } from "@/lib/api";
+import { intParam, json, notModified } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     order by lower(artist)
     limit ${limit + 1} offset ${offset}`);
   const all = rows.rows as Record<string, unknown>[];
-  return json({
+  const data = {
     items: all.slice(0, limit).map((r) => ({
       artist: r.artist,
       tracks: r.tracks,
@@ -32,5 +32,8 @@ export async function GET(req: Request) {
       coverTrackId: r.has_artwork ? r.cover_track : null,
     })),
     hasMore: all.length > limit,
-  });
+  };
+  const nm = notModified(req, data);
+  if (nm) return nm;
+  return json(data);
 }

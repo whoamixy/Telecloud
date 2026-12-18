@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
 import { guard, isResponse } from "@/lib/auth";
-import { intParam, json } from "@/lib/api";
+import { intParam, json, notModified } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -37,5 +37,8 @@ export async function GET(req: Request) {
     coverTrackId: r.has_artwork ? r.cover_track : null,
     durationSec: r.duration,
   }));
-  return json({ items, hasMore: all.length > limit });
+  const data = { items, hasMore: all.length > limit };
+  const nm = notModified(req, data);
+  if (nm) return nm;
+  return json(data);
 }

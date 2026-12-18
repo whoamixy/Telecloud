@@ -1,5 +1,5 @@
 import { guard, isResponse } from "@/lib/auth";
-import { intParam, json } from "@/lib/api";
+import { intParam, json, notModified } from "@/lib/api";
 import { listTracks } from "@/lib/library";
 
 export const dynamic = "force-dynamic";
@@ -20,5 +20,7 @@ export async function GET(req: Request) {
     artist: url.searchParams.get("artist"),
     language: lang === "bn" || lang === "en" || lang === "hi" ? lang : null,
   });
+  const nm = notModified(req, res);
+  if (nm) return nm;
   return json(res);
 }

@@ -2,7 +2,7 @@ import { desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { plays, tracks } from "@/db/schema";
 import { guard, isResponse } from "@/lib/auth";
-import { json, serializeTrack } from "@/lib/api";
+import { json, notModified, serializeTrack } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +35,7 @@ export async function GET(req: Request) {
     lastPlay && !lastPlay.p.completed && lastPlay.p.positionSec > 5 && lastPlay.t.durationSec - lastPlay.p.positionSec > 10
       ? { track: serializeTrack(lastPlay.t), positionSec: lastPlay.p.positionSec }
       : null;
-  return json({
+  const data = {
     total: total?.[0]?.n ?? 0,
     recentlyAdded: added.map(serializeTrack),
     recentlyPlayed: played.map(serializeTrack),
@@ -47,5 +47,8 @@ export async function GET(req: Request) {
       tracks: r.tracks,
       coverTrackId: r.has_artwork ? r.cover_track : null,
     })),
-  });
+  };
+  const nm = notModified(req, data);
+  if (nm) return nm;
+  return json(data);
 }

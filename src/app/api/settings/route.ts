@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { tracks, trackVersions } from "@/db/schema";
 import { guard, isResponse } from "@/lib/auth";
-import { json } from "@/lib/api";
+import { json, notModified } from "@/lib/api";
 import { audit, DEFAULT_PREFS, getPrefs, setSetting, type Prefs } from "@/telegram_storage/indexer";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,10 @@ async function libraryInfo() {
 export async function GET(req: Request) {
   const g = guard(req);
   if (isResponse(g)) return g;
-  return json({ prefs: await getPrefs(), library: await libraryInfo() });
+  const data = { prefs: await getPrefs(), library: await libraryInfo() };
+  const nm = notModified(req, data);
+  if (nm) return nm;
+  return json(data);
 }
 
 export async function PUT(req: Request) {
