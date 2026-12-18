@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { Artwork, I, SectionTitle, SeeAll, SkeletonShelf, SkeletonList } from "@/components/ui";
 import { useApp } from "@/components/app-context";
-import { api, type Album, type Artist, type Page } from "@/services/api";
+import type { Album, Artist, Page } from "@/services/api";
 import { normalizeHomeData, type HomeData } from "@/lib/home-data";
+import { useCachedFetch } from "@/hooks/useCachedFetch";
 
 /**
  * Browse — the discovery hub (Apple Music "Browse" tab).
@@ -11,48 +12,43 @@ import { normalizeHomeData, type HomeData } from "@/lib/home-data";
  * (/api/home + /api/library/albums + /api/library/artists). No backend changes.
  */
 export default function Browse() {
-  const { open, browseLibrary, setTab } = useApp();
-  const [home, setHome] = useState<HomeData | null>(null);
-  const [albums, setAlbums] = useState<Album[]>([]);
-  const [artists, setArtists] = useState<Artist[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([
-      api<unknown>("/api/home"),
-      api<Page<Album>>("/api/library/albums?limit=12"),
-      api<Page<Artist>>("/api/library/artists?limit=10"),
-    ])
-      .then(([h, al, ar]) => {
-        if (!alive) return;
-        setHome(normalizeHomeData(h));
-        setAlbums(al?.items ?? []);
-        setArtists(ar?.items ?? []);
-      })
-      .catch((e) => alive && setError((e as Error).message));
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const { open, browseLibrary, setTab, revision } = useApp();
+  // Three cached GETs (E5): repeat opens paint instantly, then revalidate.
+  const homeR = useCachedFetch<unknown>("/api/home", [revision]);
+  const albumsR = useCachedFetch<Page<Album>>("/api/library/albums?limit=12", [revision]);
+  const artistsR = useCachedFetch<Page<Artist>>("/api/library/artists?limit=10", [revision]);
+  const home = useMemo<HomeData | null>(() => (homeR.data == null ? null : normalizeHomeData(homeR.data)), [homeR.data]);
+  const albums = albumsR.data?.items ?? [];
+  const artists = artistsR.data?.items ?? [];
+  const error = (!home && homeR.error) || (!albumsR.data && albumsR.error) || (!artistsR.data && artistsR.error);
 
   if (error) {
     return (
       <div className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
         <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Browse</h1>
         <p className="mt-4 text-[14px] text-[var(--accent)]">{error}</p>
+        <button
+          onClick={() => {
+            homeR.reload();
+            albumsR.reload();
+            artistsR.reload();
+          }}
+          className="mt-5 rounded-full bg-[var(--accent)] px-6 py-2.5 text-[14px] font-semibold text-white active:opacity-85"
+        >
+          Reload
+        </button>
       </div>
     );
   }
 
-  const loading = !home;
+  const loading = !home && homeR.loading;
 
   return (
     <div className="pb-6">
       <header className="flex items-start justify-between px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
         <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Browse</h1>
-        <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-1 grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
-          <I.Gear width={22} height={22} />
+        <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-2.5 mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
+          <I.Gear width={24} height={24} />
         </button>
       </header>
 
@@ -80,7 +76,7 @@ export default function Browse() {
         <div className="no-scrollbar flex gap-4 overflow-x-auto px-5 pb-1">
           {(home?.featuredAlbums ?? []).slice(0, 12).map((a) => (
             <button key={`${a.album}#${a.artist}`} onClick={() => open({ kind: "album", album: a.album, artist: a.artist })} className="w-[138px] shrink-0 text-left">
-              <Artwork trackId={a.coverTrackId} hasArt className="aspect-square w-full" rounded="rounded-[14px]" />
+              <Artwork trackId={a.coverTrackId} hasArt className="aspect-square w-full" rounded="rounded-[14px]" fallbackLabel={a.album} />
               <div className="mt-2 truncate text-[14px] font-semibold text-[var(--ink)]">{a.album}</div>
               <div className="truncate text-[12.5px] text-[var(--mute)]">{a.artist || "Unknown artist"}</div>
             </button>
@@ -103,11 +99,11 @@ export default function Browse() {
       ) : albums.length === 0 ? (
         <p className="px-5 text-[13.5px] text-[var(--mute)]">No albums yet — forward music to your bot to fill your library.</p>
       ) : (
-        <div className="grid grid-cols-2 gap-x-4 gap-y-5 px-5">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-5 px-5 sm:grid-cols-3">
           {albums.map((a) => (
             <button key={`${a.album}#${a.artist}`} onClick={() => open({ kind: "album", album: a.album, artist: a.artist })} className="text-left">
-              <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full" rounded="rounded-[14px]" />
-              <div className="mt-2 truncate text-[14px] font-semibold text-[var(--ink)]">{a.album}</div>
+              <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full" rounded="rounded-[14px]" fallbackLabel={a.album} />
+              <div className="mt-2 line-clamp-2 text-[14px] font-semibold leading-snug text-[var(--ink)]">{a.album}</div>
               <div className="truncate text-[12.5px] text-[var(--mute)]">{a.artist || "Unknown artist"}</div>
             </button>
           ))}
@@ -124,7 +120,7 @@ export default function Browse() {
         <div>
           {artists.map((a) => (
             <button key={a.artist} onClick={() => open({ kind: "artist", artist: a.artist })} className="flex w-full items-center gap-3.5 px-5 py-[9px] text-left active:bg-[var(--fill)]">
-              <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} size={48} rounded="rounded-full" />
+              <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} size={48} rounded="rounded-full" fallbackLabel={a.artist} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15.5px] text-[var(--ink)]">{a.artist}</span>
                 <span className="mt-0.5 block text-[12px] text-[var(--mute)]">

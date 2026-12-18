@@ -12,11 +12,9 @@ export const I = {
   // tabs
   ListenNow: (p: P) => (<svg {...base(p)}><path d="M4 14c2.2 0 2.2-4 4.4-4s2.2 4 4.4 4 2.2-4 4.4-4 2.2 4 4.4 4" /><path d="M4 19h16" /><path d="M12 3v4" /></svg>),
   Browse: (p: P) => (<svg {...base(p)}><circle cx="12" cy="12" r="8.5" /><path d="m14.8 9.2-1.6 4-4 1.6 1.6-4z" /></svg>),
-  Home: (p: P) => (<svg {...base(p)}><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z" /></svg>),
   Library: (p: P) => (<svg {...base(p)}><path d="M5 4v16M10 4v16" /><path d="m15 5.5 4.5 1.2-3.6 13.3L11.4 19z" /></svg>),
   Search: (p: P) => (<svg {...base(p)}><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>),
   Playlist: (p: P) => (<svg {...base(p)}><path d="M4 7h12M4 12h12M4 17h7" /><path d="M19 15.5V8l-3 1M19 15.5a2 2 0 1 1-2-2" /></svg>),
-  Settings: (p: P) => (<svg {...base(p)}><circle cx="12" cy="12" r="3" /><path d="M12 3v2.2M12 18.8V21M4.6 7.5l1.9 1.1M17.5 15.4l1.9 1.1M4.6 16.5l1.9-1.1M17.5 8.6l1.9-1.1" /></svg>),
   Gear: (p: P) => (<svg {...base(p)}><circle cx="12" cy="12" r="3.2" /><path d="M19.4 13.5a7.7 7.7 0 0 0 0-3l1.7-1.3-1.8-3.1-2 .8a7.6 7.6 0 0 0-2.6-1.5L14.4 2h-3.6l-.3 2.4a7.6 7.6 0 0 0-2.6 1.5l-2-.8-1.8 3.1 1.7 1.3a7.7 7.7 0 0 0 0 3l-1.7 1.3 1.8 3.1 2-.8a7.6 7.6 0 0 0 2.6 1.5l.3 2.4h3.6l.3-2.4a7.6 7.6 0 0 0 2.6-1.5l2 .8 1.8-3.1z" /></svg>),
   // transport
   Play: (p: P) => (<svg {...base({ ...p, fill: "currentColor", stroke: "none" })}><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l11-6.8a.6.6 0 0 0 0-1l-11-6.8a.6.6 0 0 0-.9.5z" /></svg>),
@@ -35,7 +33,7 @@ export const I = {
   Plus: (p: P) => (<svg {...base(p)}><path d="M12 5v14M5 12h14" /></svg>),
   Minus: (p: P) => (<svg {...base(p)}><path d="M5 12h14" /></svg>),
   Check: (p: P) => (<svg {...base(p)}><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>),
-  Note: (p: P) => (<svg {...base({ strokeWidth: 1.2, ...p })}><path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></svg>),
+  Note: (p: P) => (<svg {...base(p)}><path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></svg>),
   Volume: (p: P) => (<svg {...base(p)}><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.500 7.500 0 0 1 0 11" /></svg>),
   Grip: (p: P) => (<svg {...base({ ...p, fill: "currentColor", stroke: "none" })}><circle cx="9" cy="7" r="1.4" /><circle cx="15" cy="7" r="1.4" /><circle cx="9" cy="12" r="1.4" /><circle cx="15" cy="12" r="1.4" /><circle cx="9" cy="17" r="1.4" /><circle cx="15" cy="17" r="1.4" /></svg>),
   Shield: (p: P) => (<svg {...base(p)}><path d="M12 3 5 6v5.5c0 4.300 2.900 7.600 7 9.500 4.100-1.900 7-5.200 7-9.500V6z" /><path d="m9 12 2.200 2.200L15.500 10" /></svg>),
@@ -43,15 +41,48 @@ export const I = {
 };
 
 /** Continuous-corner-ish artwork (rounded, overflow-hidden). */
-export function Artwork({ trackId, hasArt, size, className = "", rounded = "rounded-[10px]" }: { trackId?: string | null; hasArt?: boolean; size?: number; className?: string; rounded?: string }) {
+/** Deterministic two-stop gradient derived from a title (§5.3 generated artwork). */
+export function artGradient(label: string): string {
+  let h = 0;
+  for (let i = 0; i < label.length; i++) h = (h * 31 + label.charCodeAt(i)) >>> 0;
+  const hue = h % 360;
+  return `linear-gradient(135deg, hsl(${hue} 62% 46%), hsl(${(hue + 42) % 360} 68% 34%))`;
+}
+
+export function Artwork({
+  trackId,
+  hasArt,
+  size,
+  className = "",
+  rounded = "rounded-[10px]",
+  w,
+  fallbackLabel,
+}: {
+  trackId?: string | null;
+  hasArt?: boolean;
+  size?: number;
+  className?: string;
+  rounded?: string;
+  /** Requested variant width — never ship a 1000px cover into a 48px row (§5.1). */
+  w?: 96 | 256 | 512;
+  /** When art is missing, draw a generated gradient + initial instead of a bare note. */
+  fallbackLabel?: string;
+}) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [trackId]);
   const style = size ? { width: size, height: size } : undefined;
+  // Pick the smallest variant that still looks crisp for this render size.
+  const px = w ?? (size ? (size <= 64 ? 96 : size <= 160 ? 256 : 512) : 256);
+  const initial = fallbackLabel?.trim()?.[0]?.toUpperCase();
   return (
     <div className={`relative shrink-0 overflow-hidden bg-[var(--fill)] ${rounded} ${className}`} style={style}>
       {trackId && hasArt && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={artworkUrl(trackId)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={artworkUrl(trackId, px)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} className="absolute inset-0 h-full w-full object-cover" />
+      ) : fallbackLabel && initial ? (
+        <div className="absolute inset-0 grid place-items-center" style={{ background: artGradient(fallbackLabel) }} aria-hidden>
+          <span className="text-[34%] font-bold tracking-tight text-white/90">{initial}</span>
+        </div>
       ) : (
         <div className="absolute inset-0 grid place-items-center text-[var(--accent)]/60">
           <I.Note width="38%" height="38%" />
@@ -62,13 +93,51 @@ export function Artwork({ trackId, hasArt, size, className = "", rounded = "roun
 }
 
 export function Sheet({ open, onClose, children, title, tall }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; tall?: boolean }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const lastFocus = useRef<HTMLElement | null>(null);
+
+  // E2 (spec §5.2): one predictable sheet — Esc and Telegram's hardware/Back
+  // button close it, focus moves into it and returns to the opener on close.
+  useEffect(() => {
+    if (!open) return;
+    lastFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    const wb = window.Telegram?.WebApp?.BackButton;
+    const onBack = () => onClose();
+    try {
+      wb?.onClick?.(onBack);
+      wb?.show?.();
+    } catch {
+      /* older clients */
+    }
+    panelRef.current?.focus({ preventScroll: true });
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      try {
+        wb?.offClick?.(onBack);
+        wb?.hide?.();
+      } catch {
+        /* older clients */
+      }
+      lastFocus.current?.focus?.({ preventScroll: true });
+    };
+  }, [open, onClose]);
+
   return (
     <AnimatePresence>
       {open && (
         <>
           <motion.div className="fixed inset-0 z-[60] bg-black/50" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
           <motion.div
-            className={`fixed inset-x-0 bottom-0 z-[61] mx-auto flex max-w-xl flex-col rounded-t-[18px] bg-[var(--sheet)] shadow-[var(--shadow)] ${tall ? "h-[88dvh]" : "max-h-[88dvh]"}`}
+            ref={panelRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            className={`fixed inset-x-0 bottom-0 z-[61] mx-auto flex max-w-xl flex-col rounded-t-[18px] bg-[var(--sheet)] shadow-[var(--shadow)] outline-none ${tall ? "h-[88dvh]" : "max-h-[88dvh]"}`}
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}

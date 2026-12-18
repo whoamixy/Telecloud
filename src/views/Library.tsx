@@ -11,8 +11,8 @@ import Playlists from "@/views/Playlists";
 function SettingsButton() {
   const { setTab } = useApp();
   return (
-    <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-1 grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
-      <I.Gear width={22} height={22} />
+    <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-2.5 mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
+      <I.Gear width={24} height={24} />
     </button>
   );
 }
@@ -49,7 +49,7 @@ function Songs({ mode }: { mode: "songs" | "recent" | "played" | "favorites" }) 
     favorites: "/api/library?filter=favorites&sort=title",
   }[mode];
   const langQ = activeLang !== "all" ? `&lang=${activeLang}` : "";
-  const { items, hasMore, loading, sentinel, error, total } = useInfinite<Track>(
+  const { items, hasMore, loading, sentinel, error, reload, total } = useInfinite<Track>(
     (o) => `${q}${q.includes("?") ? "&" : "?"}offset=${o}&limit=40${langQ}`,
     [mode, revision, activeLang],
   );
@@ -84,7 +84,15 @@ function Songs({ mode }: { mode: "songs" | "recent" | "played" | "favorites" }) 
       {mode === "songs" && <LangChips lang={lang} setLang={setLang} />}
       {total != null && <div className="px-5 pb-2 text-[12.5px] text-[var(--mute)]">{total.toLocaleString()} {total === 1 ? "track" : "tracks"}</div>}
       <TrackList tracks={items} />
-      {hasMore && <div ref={sentinel}>{loading && <Spinner />}</div>}
+      {error && (
+        <div className="flex items-center justify-center gap-3 px-5 py-4 text-[13px] text-[var(--mute)]">
+          <span>Couldn’t load more.</span>
+          <button onClick={reload} className="rounded-full bg-[var(--fill)] px-4 py-1.5 text-[12.5px] font-semibold text-[var(--ink)] active:bg-[var(--fill-strong)]">
+            Retry
+          </button>
+        </div>
+      )}
+      {hasMore && !error && <div ref={sentinel}>{loading && <Spinner />}</div>}
     </>
   );
 }
@@ -119,11 +127,11 @@ function Albums() {
   if (!items.length && !loading) return <Empty title="No albums yet">Albums appear as music is added.</Empty>;
   return (
     <>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-5">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-6 px-5 sm:grid-cols-3">
         {items.map((a) => (
           <button key={`${a.album}|${a.artist}`} onClick={() => open({ kind: "album", album: a.album, artist: a.artist })} className="text-left active:opacity-70">
-            <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full" rounded="rounded-xl" />
-            <div className="mt-2 truncate text-[15.5px] font-semibold text-[var(--ink)]">{a.album}</div>
+            <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} className="aspect-square w-full" rounded="rounded-xl" fallbackLabel={a.album} />
+            <div className="mt-2 line-clamp-2 text-[15.5px] font-semibold leading-snug text-[var(--ink)]">{a.album}</div>
             <div className="truncate text-[12.5px] text-[var(--mute)]">{a.artist} · {a.tracks} {a.tracks === 1 ? "track" : "tracks"}</div>
           </button>
         ))}
@@ -142,7 +150,7 @@ function Artists() {
     <>
       {items.map((a) => (
         <button key={a.artist} onClick={() => open({ kind: "artist", artist: a.artist })} className="flex w-full items-center gap-4 px-5 py-2 text-left active:opacity-70">
-          <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} size={52} rounded="rounded-full" />
+          <Artwork trackId={a.coverTrackId} hasArt={!!a.coverTrackId} size={52} rounded="rounded-full" fallbackLabel={a.artist} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[16px] text-[var(--ink)]">{a.artist}</span>
             <span className="text-[12.5px] text-[var(--mute)]">{a.albums} {a.albums === 1 ? "album" : "albums"} · {a.tracks} {a.tracks === 1 ? "track" : "tracks"}</span>
@@ -156,6 +164,13 @@ function Artists() {
 
 export default function Library({ initialMode, onModeChange }: { initialMode?: LibraryMode; onModeChange?: (m: LibraryMode) => void }) {
   const [mode, setModeRaw] = useState<Mode>(initialMode ?? "songs");
+  // Keep-alive: the pane stays mounted, so follow prop changes (deep-links from
+  // Browse/Listen Now) without remounting — React's recommended render-phase adjust.
+  const [prevInitial, setPrevInitial] = useState(initialMode);
+  if (initialMode !== prevInitial) {
+    setPrevInitial(initialMode);
+    if (initialMode && initialMode !== mode) setModeRaw(initialMode);
+  }
   const setMode = (m: Mode) => {
     setModeRaw(m);
     onModeChange?.(m);

@@ -78,9 +78,27 @@ export default function Settings() {
   const jb = (k: string) => bk?.jobs.find((x) => x.status === k)?.n ?? 0;
   const missing = st("missing") + st("failed");
   const cfgOk = bk ? Object.entries(bk.config).filter(([k]) => k !== "localBotApi").every(([, v]) => v) : false;
+  // §5.10: turn "Incomplete" into an actionable checklist — names only, never values.
+  const CFG_ENV: Record<string, string> = {
+    botToken: "TELEGRAM_BOT_TOKEN",
+    ownerId: "OWNER_TELEGRAM_ID",
+    storageChannel: "STORAGE_CHAT_ID",
+    webhookSecret: "TELEGRAM_WEBHOOK_SECRET",
+    sessionSecret: "SESSION_SECRET",
+    adminPasscode: "ADMIN_PASSCODE",
+    publicUrl: "PUBLIC_BASE_URL",
+  };
+  const missingCfg = bk
+    ? Object.entries(bk.config)
+        .filter(([k, v]) => k !== "localBotApi" && !v)
+        .map(([k]) => CFG_ENV[k] ?? k)
+    : [];
 
   return (
-    <div className="pb-8">
+    // Grouped background: in Light, white cards must sit on iOS grouped grey
+    // (#f2f2f7) — never white-on-white (E3 washed-out cards). Dark themes use
+    // the same variable as their base colour, so nothing changes there.
+    <div className="min-h-dvh bg-[var(--grouped)] pb-8">
       <header className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
         <button onClick={settingsBack} aria-label="Back" className="-ml-2 -mt-1 mb-1 grid h-9 w-9 place-items-center rounded-full text-[var(--accent)] active:bg-[var(--fill)]">
           <I.Back width={24} height={24} />
@@ -156,6 +174,15 @@ export default function Settings() {
               <Row k="FFmpeg (quality engine)" v={bk.ffmpeg ? "Available" : "Not installed"} tone={bk.ffmpeg ? "good" : "bad"} />
               <Row k="Bot API server" v={bk.config.localBotApi ? "Local (large files)" : "Cloud (20 MB read limit)"} />
             </Card>
+            {!cfgOk && missingCfg.length > 0 && (
+              <div className="mt-3 rounded-[14px] bg-[var(--fill)] p-3.5 text-[12.5px] leading-relaxed text-[var(--mute)]">
+                <span className="font-semibold text-[var(--ink)]">Set these in Railway → Variables:</span>
+                <br />
+                {missingCfg.join(" · ")}
+                <br />
+                <span className="opacity-80">Names only — this app never displays secret values.</span>
+              </div>
+            )}
           </>
         )}
       </Group>

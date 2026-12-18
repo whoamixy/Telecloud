@@ -1,8 +1,16 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Page } from "@/services/api";
+import { apiCached, type Page } from "@/services/api";
+import { cache } from "@/lib/cache";
 
-/** Server-paginated list with IntersectionObserver-driven loading. */
+/**
+ * Server-paginated list with IntersectionObserver-driven loading and
+ * page-level stale-while-revalidate (spec §5.1):
+ * - a cached page renders instantly (no skeleton on repeat visits);
+ * - page 0 revalidates in the background (silent swap on change);
+ * - deeper pages trust the cache within a session and are invalidated by
+ *   `cache.clear()` whenever the library is mutated (revision bump).
+ */
 export function useInfinite<T>(buildUrl: (offset: number) => string | null, deps: unknown[], pageSize = 40) {
   const [items, setItems] = useState<T[]>([]);
   const [hasMore, setHasMore] = useState(true);
@@ -26,18 +34,40 @@ export function useInfinite<T>(buildUrl: (offset: number) => string | null, deps
     busy.current = true;
     setLoading(true);
     const my = gen.current;
-    try {
-      const res = await api<Page<T>>(url);
-      if (my !== gen.current) return;
-      setItems((prev) => (offset.current === 0 ? res.items : [...prev, ...res.items]));
-      offset.current += res.items.length;
+    const off = offset.current;
+    const cached = cache.get<Page<T>>(url);
+
+    const apply = (res: Page<T>, replace: boolean) => {
+      setItems((prev) => (replace ? res.items : [...prev, ...res.items]));
+      offset.current = (replace ? 0 : off) + res.items.length;
       setHasMore(res.hasMore);
       setTotal(res.total);
       setError(null);
+    };
+
+    // Instant paint from cache — the skeleton only ever shows on a true miss.
+    if (cached) {
+      apply(cached.data, off === 0);
+      setLoading(false);
+      if (off > 0) {
+        // Deeper pages: trust the session cache (cleared on any mutation).
+        busy.current = false;
+        return;
+      }
+    }
+
+    try {
+      const r = await apiCached<Page<T>>(url, { ifNoneMatch: off === 0 ? (cached?.etag ?? null) : null });
+      if (my !== gen.current) return;
+      if (r.status === 200) {
+        apply(r.data, off === 0);
+        cache.set(url, r.data, r.etag);
+      }
+      // 304 → the cache we just painted from is already fresh.
     } catch (e) {
       if (my === gen.current) {
         setError((e as Error).message);
-        setHasMore(false);
+        if (!cached) setHasMore(false);
       }
     } finally {
       if (my === gen.current) {

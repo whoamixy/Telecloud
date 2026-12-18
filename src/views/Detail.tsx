@@ -34,11 +34,16 @@ function AlbumOrArtist({ d }: { d: Extract<Detail, { kind: "album" | "artist" }>
   const url = d.kind === "album" ? `/api/library?album=${encodeURIComponent(d.album)}&artist=${encodeURIComponent(d.artist)}` : `/api/library?artist=${encodeURIComponent(d.artist)}&sort=artist`;
   const { items, hasMore, loading, sentinel, total } = useInfinite<Track>((o) => `${url}&offset=${o}&limit=60`, [url], 60);
   const dur = items.reduce((a, t) => a + t.durationSec, 0);
+  const year = items.find((t) => t.year)?.year;
   return (
     <>
       <Header
         title={d.kind === "album" ? d.album : d.artist}
-        subtitle={d.kind === "album" ? `${d.artist} · ${total ?? "…"} tracks · ${fmtTime(dur)}` : `${total ?? "…"} tracks`}
+        subtitle={
+          d.kind === "album"
+            ? `${d.artist} · ${total ?? "…"} tracks${year ? ` · ${year}` : ""} · ${fmtTime(dur)}`
+            : `${total ?? "…"} tracks`
+        }
         cover={items.find((t) => t.hasArtwork) ?? items[0] ?? null as unknown as Track | undefined}
       />
       <PlayShuffleBar tracks={items} />

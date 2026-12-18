@@ -1,51 +1,46 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Artwork, Empty, I, SeeAll, SectionTitle, Sheet, SkeletonList, SkeletonShelf } from "@/components/ui";
 import { TrackList } from "@/components/TrackRow";
 import { useApp } from "@/components/app-context";
 import { usePlayer } from "@/player/PlayerProvider";
-import { api, fmtTime } from "@/services/api";
-import { normalizeHomeData, totalTracksOf, type HomeData } from "@/lib/home-data";
-
-function greeting(): string {
-  const h = new Date().getHours();
-  if (h < 12) return "Good morning";
-  if (h < 18) return "Good afternoon";
-  return "Good evening";
-}
+import { fmtTime } from "@/services/api";
+import { normalizeHomeData, readQuickIds, stabilizeQuickPlay, totalTracksOf, writeQuickIds, type HomeData } from "@/lib/home-data";
+import { useGreeting } from "@/lib/greeting";
+import { useCachedFetch } from "@/hooks/useCachedFetch";
 
 /**
  * Listen Now — Apple Music's front tab.
  * Personal/continue/recent content only; discovery shelves live in Browse.
  */
 export default function Home() {
-  const { open, setTab, openPlayer, openTrack, toast, browseLibrary } = useApp();
+  const { open, setTab, openPlayer, openTrack, toast, browseLibrary, revision } = useApp();
+  const greeting = useGreeting();
   const { playQueue } = usePlayer();
-  const [d, setD] = useState<HomeData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
   const [showQuickAll, setShowQuickAll] = useState(false);
+  // SWR (E5): cached payload renders instantly; revalidation swaps silently.
+  const { data: raw, error: fetchError, loading: fetching, reload } = useCachedFetch<unknown>("/api/home", [revision]);
 
+  // Normalize on arrival — missing/garbage stats degrade to safe defaults
+  // instead of white-screening (never throws). Quick play keeps ONE order per
+  // session even though the server randomises (E4).
+  const d = useMemo<HomeData | null>(() => {
+    if (raw == null) return null;
+    const n = normalizeHomeData(raw);
+    n.quickPlay = stabilizeQuickPlay(readQuickIds(), n.quickPlay);
+    return n;
+  }, [raw]);
   useEffect(() => {
-    // Normalize on arrival: missing/garbage stats (e.g. no `library` object)
-    // degrade to safe defaults instead of white-screening the view.
-    api<unknown>("/api/home")
-      .then((raw) => setD(normalizeHomeData(raw)))
-      .catch((e) => setError((e as Error).message));
-  }, [reload]);
+    if (d) writeQuickIds(d.quickPlay.map((t) => t.id));
+  }, [d]);
 
+  const error = d ? null : fetchError; // stale data stays up if revalidation fails
   if (error) {
     return (
       <div className="px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
         <h1 className="text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Listen Now</h1>
         <p className="mt-4 text-[14px] text-[var(--accent)]">{error}</p>
-        <button
-          onClick={() => {
-            setError(null);
-            setReload((n) => n + 1);
-          }}
-          className="mt-5 rounded-full bg-[var(--accent)] px-6 py-2.5 text-[14px] font-semibold text-white active:opacity-85"
-        >
+        <button onClick={reload} className="mt-5 rounded-full bg-[var(--accent)] px-6 py-2.5 text-[14px] font-semibold text-white active:opacity-85">
           Reload
         </button>
       </div>
@@ -67,7 +62,7 @@ export default function Home() {
     toast("Shuffling your library");
   };
 
-  const loading = !d;
+  const loading = !d && fetching;
   const total = totalTracksOf(d);
   const cont = d?.continueListening ?? null;
   const empty = Boolean(d) && total === 0 && !cont;
@@ -76,12 +71,12 @@ export default function Home() {
     <div className="pb-6">
       <header className="flex items-start justify-between px-5 pt-[calc(env(safe-area-inset-top)+28px)]">
         <div>
-          <div className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">{greeting()}</div>
+          <div className="text-[13px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">{greeting}</div>
           <h1 className="mt-1 text-[34px] font-bold leading-none tracking-tight text-[var(--ink)]">Listen Now</h1>
           <div className="mt-2 text-[13.5px] text-[var(--mute)]">{loading ? "…" : `${total} songs in your cloud library`}</div>
         </div>
-        <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-1 grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
-          <I.Gear width={22} height={22} />
+        <button onClick={() => setTab("settings")} aria-label="Settings" className="-mr-2.5 mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]">
+          <I.Gear width={24} height={24} />
         </button>
       </header>
 

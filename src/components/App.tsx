@@ -1,5 +1,6 @@
 "use client";
 import { AnimatePresence, motion, MotionConfig } from "framer-motion";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppContext, type Detail, type LibraryMode, type Tab } from "./app-context";
 import { FullPlayer, MiniPlayer, QueueSheet } from "./Player";
@@ -9,11 +10,15 @@ import Home from "@/views/Home";
 import Browse from "@/views/Browse";
 import Library from "@/views/Library";
 import Search from "@/views/Search";
-import Settings from "@/views/Settings";
-import DetailView from "@/views/Detail";
+import { cache } from "@/lib/cache";
 import { PlayerProvider } from "@/player/PlayerProvider";
 import { haptic } from "@/lib/haptics";
-import { api, loadToken, setToken, setUnauthorizedHandler, type Prefs, type Track } from "@/services/api";
+import { api, loadToken, setNetworkErrorHandler, setToken, setUnauthorizedHandler, type Prefs, type Track } from "@/services/api";
+
+// Code-split the heavy screens (spec §5.1): they load on first open, not at boot.
+const Settings = dynamic(() => import("@/views/Settings"), { ssr: false });
+const DetailView = dynamic(() => import("@/views/Detail"), { ssr: false });
+const TrackSheetLazy = dynamic(() => import("@/components/TrackSheet").then((m) => m.TrackSheet), { ssr: false });
 
 type TgWebApp = {
   initData: string;
@@ -25,6 +30,7 @@ type TgWebApp = {
   setBottomBarColor?: (c: string) => void;
   themeParams?: { is_dark?: boolean; bg_color?: string; text_color?: string; accent_text_color?: string };
   HapticFeedback?: unknown;
+  BackButton?: { show(): void; hide(): void; onClick(cb: () => void): void; offClick(cb: () => void): void };
   onEvent?: (event: string, cb: () => void) => void;
   offEvent?: (event: string, cb: () => void) => void;
 };
@@ -218,6 +224,11 @@ export default function App() {
       }
     };
     apply();
+    try {
+      localStorage.setItem("pmc_theme", prefs.theme); // read pre-paint by layout.tsx
+    } catch {
+      /* private mode */
+    }
     const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
     mq?.addEventListener?.("change", apply);
     const wa = window.Telegram?.WebApp;
@@ -248,7 +259,27 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
   const [revision, setRevision] = useState(0);
   const [libraryMode, setLibraryMode] = useState<LibraryMode>("songs");
   const [scrolled, setScrolled] = useState(false);
+  const [visited, setVisited] = useState<Tab[]>(["home"]);
+  const [offline, setOffline] = useState(false);
+  const [sheetEver, setSheetEver] = useState(false);
+  const scrollMem = useRef<Partial<Record<Tab, number>>>({});
   const prevTab = useRef<Tab>("home");
+
+  // Reachability banner (spec §5.10): request failures + browser online events.
+  useEffect(() => {
+    setNetworkErrorHandler((down) => setOffline(down));
+    const onOnline = () => setOffline(false);
+    window.addEventListener("online", onOnline);
+    return () => {
+      setNetworkErrorHandler(null);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
+
+  const bump = useCallback(() => {
+    cache.clear(); // mutations invalidate every cached page (spec §5.1)
+    setRevision((r) => r + 1);
+  }, []);
 
   // Collapsing large title: compact bar fades/slides in past 72px of scroll.
   useEffect(() => {
@@ -287,71 +318,84 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
     [prefs, setPrefsState, toast],
   );
 
-  const setTab = useCallback((t: Tab) => {
-    if (t === "settings" && tab !== "settings") prevTab.current = tab;
-    haptic("selection");
-    setDetail(null);
-    setTabState(t);
-    window.scrollTo({ top: 0 });
-  }, [tab]);
+  const setTab = useCallback(
+    (t: Tab) => {
+      // Remember where this tab was scrolled; restore on return (E5: revisits
+      // keep their state — views stay mounted once visited).
+      if (!detail) scrollMem.current[tab] = window.scrollY;
+      if (t === "settings" && tab !== "settings") prevTab.current = tab;
+      haptic("selection");
+      setDetail(null);
+      setVisited((v) => (v.includes(t) ? v : [...v, t]));
+      setTabState(t);
+      requestAnimationFrame(() => window.scrollTo({ top: scrollMem.current[t] ?? 0 }));
+    },
+    [tab, detail],
+  );
 
   const browseLibrary = useCallback(
     (mode: LibraryMode) => {
+      if (!detail) scrollMem.current[tab] = window.scrollY;
       haptic("selection");
       setLibraryMode(mode);
       setDetail(null);
+      setVisited((v) => (v.includes("library") ? v : [...v, "library"]));
       setTabState("library");
-      window.scrollTo({ top: 0 });
+      scrollMem.current.library = 0; // deep-links open at the top
+      requestAnimationFrame(() => window.scrollTo({ top: 0 }));
     },
-    [],
+    [tab, detail],
   );
 
   const settingsBack = useCallback(() => {
-    haptic("selection");
-    setDetail(null);
-    setTabState(prevTab.current === "settings" ? "home" : prevTab.current);
-    window.scrollTo({ top: 0 });
-  }, []);
+    setTab(prevTab.current === "settings" ? "home" : prevTab.current);
+  }, [setTab]);
 
   const ctx = useMemo(
     () => ({
       prefs,
       setPrefs,
       toast,
-      openTrack: (t: Track) => setSheetTrack(t),
+      openTrack: (t: Track) => {
+        setSheetTrack(t);
+        setSheetEver(true);
+      },
       openPlayer: () => setPlayerOpen(true),
       openQueue: () => setQueueOpen(true),
       open: (d: Detail) => {
+        if (!detail) scrollMem.current[tab] = window.scrollY; // remember tab position under the detail
         setDetail(d);
         window.scrollTo({ top: 0 });
       },
-      back: () => setDetail(null),
+      back: () => {
+        setDetail(null);
+        requestAnimationFrame(() => window.scrollTo({ top: scrollMem.current[tab] ?? 0 }));
+      },
       tab,
       setTab,
       browseLibrary,
       settingsBack,
       revision,
-      bump: () => setRevision((r) => r + 1),
+      bump,
     }),
-    [prefs, setPrefs, toast, tab, setTab, browseLibrary, settingsBack, revision],
+    [prefs, setPrefs, toast, tab, detail, setTab, browseLibrary, settingsBack, revision, bump],
   );
 
-  const view = detail ? (
-    <DetailView key={JSON.stringify(detail)} detail={detail} />
-  ) : tab === "home" ? (
-    <Home />
-  ) : tab === "browse" ? (
-    <Browse />
-  ) : tab === "library" ? (
-    <Library initialMode={libraryMode} onModeChange={setLibraryMode} />
-  ) : tab === "search" ? (
-    <Search />
-  ) : tab === "playlists" ? (
-    // Legacy route kept for safety; Playlists now lives inside Library.
-    <Library initialMode="playlists" onModeChange={setLibraryMode} />
-  ) : (
-    <Settings />
-  );
+  const renderTab = (t: Tab) =>
+    t === "home" ? (
+      <Home />
+    ) : t === "browse" ? (
+      <Browse />
+    ) : t === "library" ? (
+      <Library initialMode={libraryMode} onModeChange={setLibraryMode} />
+    ) : t === "search" ? (
+      <Search />
+    ) : t === "playlists" ? (
+      // Legacy route kept for safety; Playlists now lives inside Library.
+      <Library initialMode="playlists" onModeChange={setLibraryMode} />
+    ) : (
+      <Settings />
+    );
 
   const compactVisible = scrolled && !detail;
   const compactTitle = detail
@@ -366,7 +410,7 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
         {/* Collapsing compact title bar */}
         <div
           className={`collapsed-title pointer-events-none fixed inset-x-0 top-0 z-20 mx-auto max-w-xl ${compactVisible ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"}`}
-          style={{ paddingTop: "env(safe-area-inset-top)", background: "var(--nav)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderBottom: "1px solid var(--sep)" }}
+          style={{ paddingTop: "env(safe-area-inset-top)", background: "var(--bg)", borderBottom: "1px solid var(--sep)" }}
           aria-hidden={!compactVisible}
         >
           <div className="flex h-11 items-center justify-between px-5">
@@ -375,19 +419,30 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
               <button
                 onClick={() => setTab("settings")}
                 aria-label="Settings"
-                className="pointer-events-auto -mr-1 grid h-9 w-9 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]"
+                className="pointer-events-auto -mr-2.5 grid h-11 w-11 place-items-center rounded-full text-[var(--ink)] active:bg-[var(--fill)]"
               >
-                <I.Gear width={21} height={21} />
+                <I.Gear width={24} height={24} />
               </button>
             )}
           </div>
         </div>
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={detail ? `d-${JSON.stringify(detail)}` : tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
-            {view}
-          </motion.div>
-        </AnimatePresence>
+        {/* Keep-alive panes (E5): a visited tab never unmounts, so revisits
+            render instantly from state/cache — the active pane fades in. */}
+        <div className={detail ? "hidden" : undefined}>
+          {visited.map((t) => (
+            <div key={t} className={t === tab ? "tab-pane tab-pane-active" : "tab-pane"} aria-hidden={t !== tab}>
+              {renderTab(t)}
+            </div>
+          ))}
+        </div>
+        {detail && (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={JSON.stringify(detail)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+              <DetailView detail={detail} />
+            </motion.div>
+          </AnimatePresence>
+        )}
       </main>
 
       <MiniPlayer onOpen={() => setPlayerOpen(true)} />
@@ -414,9 +469,32 @@ function Shell({ prefs, setPrefsState }: { prefs: Prefs; setPrefsState: (p: Pref
 
       <FullPlayer open={playerOpen} onClose={() => setPlayerOpen(false)} onQueue={() => setQueueOpen(true)} />
       <QueueSheet open={queueOpen} onClose={() => setQueueOpen(false)} />
-      <TrackSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
+      {sheetEver && <TrackSheetLazy track={sheetTrack} onClose={() => setSheetTrack(null)} />}
 
       <AnimatePresence>
+        {offline && (
+          <motion.div
+            key="net-banner"
+            initial={{ y: -52, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -52, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-x-0 top-0 z-[65] mx-auto max-w-xl px-3 pt-[calc(env(safe-area-inset-top)+6px)]"
+          >
+            <div className="flex items-center justify-center gap-3 rounded-full bg-[var(--ink)] px-4 py-2 text-center text-[12.5px] font-medium text-[var(--bg)] shadow-[var(--shadow)]">
+              <span>Can’t reach the server — saved music keeps working.</span>
+              <button
+                onClick={() => {
+                  setOffline(false);
+                  bump();
+                }}
+                className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-1 text-[11.5px] font-semibold text-white active:opacity-85"
+              >
+                Retry
+              </button>
+            </div>
+          </motion.div>
+        )}
         {toastMsg && (
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="pointer-events-none fixed inset-x-0 z-[70] flex justify-center px-6" style={{ bottom: "calc(env(safe-area-inset-bottom) + 140px)" }}>
             <div className="max-w-sm rounded-full bg-[var(--ink)] px-5 py-2.5 text-center text-[13.5px] font-medium text-[var(--bg)] shadow-[var(--shadow)]">{toastMsg}</div>
